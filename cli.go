@@ -31,18 +31,29 @@ func (cli CLI) Run(ctx context.Context, args ...string) error {
 	}
 	asJSON := slices.Contains(args, "--json")
 	args = slices.DeleteFunc(slices.Clone(args), func(s string) bool { return s == "--json" })
-	if len(args) != 2 || args[0] != "snapshot" {
-		return errors.New("usage: stacklab snapshot NAME [--json]")
-	}
-	snapshot, err := takeSnapshot(ctx, dir, args[1])
-	if err != nil {
+	result := func(value any, message string) error {
+		if asJSON {
+			return json.NewEncoder(cli.Stdout).Encode(value)
+		}
+		_, err := fmt.Fprintln(cli.Stdout, message)
 		return err
 	}
-	if asJSON {
-		return json.NewEncoder(cli.Stdout).Encode(snapshot)
+	switch {
+	case len(args) == 2 && args[0] == "snapshot":
+		snapshot, err := takeSnapshot(ctx, dir, args[1])
+		if err != nil {
+			return err
+		}
+		return result(snapshot, "Saved snapshot "+snapshot.Name)
+	case len(args) == 4 && args[0] == "create" && args[2] == "--from":
+		e, err := create(ctx, dir, args[1], args[3])
+		if err != nil {
+			return err
+		}
+		return result(e, e.Directory)
+	default:
+		return errors.New("usage: stacklab snapshot NAME | create NAME --from SNAPSHOT [--json]")
 	}
-	_, err = fmt.Fprintln(cli.Stdout, "Saved snapshot", snapshot.Name)
-	return err
 }
 
 type config struct {

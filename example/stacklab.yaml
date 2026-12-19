@@ -1,3 +1,9 @@
 repositories:
   api: api
   worker: worker
+
+scenarios:
+  processing:
+    service: worker
+    command: ["/worker", "run"]
+    timeout: 30s

@@ -1,4 +1,14 @@
 services:
+  worker:
+    build: ./worker
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "/worker", "check"]
+      interval: 1s
+      timeout: 3s
+      retries: 20
   api:
     build: ./api
     ports: ["8080:8080"]

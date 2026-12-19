@@ -12,10 +12,11 @@ import (
 
 // Experiment identifies the workspaces and Compose project that belong to one trial.
 type Experiment struct {
-	Name      string   `json:"name"`
-	Directory string   `json:"directory"`
-	Project   string   `json:"project"`
-	Base      Snapshot `json:"base"`
+	Name      string              `json:"name"`
+	Directory string              `json:"directory"`
+	Project   string              `json:"project"`
+	Base      Snapshot            `json:"base"`
+	Scenarios map[string]Scenario `json:"scenarios,omitempty"`
 }
 
 func experimentAt(dir, name string) (Experiment, error) {
@@ -53,6 +54,7 @@ func create(ctx context.Context, dir, name, from string) (Experiment, error) {
 	if err != nil {
 		return e, err
 	}
+	e.Scenarios = c.Scenarios
 	if len(c.Repositories) != len(e.Base.Revisions) {
 		return e, errors.New("snapshot and configuration list different repositories")
 	}

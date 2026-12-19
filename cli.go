@@ -83,6 +83,28 @@ func (cli CLI) Run(ctx context.Context, args ...string) error {
 			return err
 		}
 		return result(status, status.text())
+	case len(args) == 4 && args[0] == "run" && args[2] == "--scenario":
+		e, err := loadExperiment(dir, args[1])
+		if err != nil {
+			return err
+		}
+		unlock, err := e.lock(ctx)
+		if err != nil {
+			return err
+		}
+		defer unlock()
+		s, ok := e.Scenarios[args[3]]
+		if !ok {
+			return fmt.Errorf("unknown scenario %q", args[3])
+		}
+		m := e.execute(ctx, s)
+		if err := result(m, m.text()); err != nil {
+			return err
+		}
+		if m.Error != "" {
+			return errors.New(m.Error)
+		}
+		return nil
 	case len(args) == 1 && args[0] == "status":
 		items, err := allStatus(ctx, dir)
 		if err != nil {
@@ -99,8 +121,9 @@ func (cli CLI) Run(ctx context.Context, args ...string) error {
 }
 
 type config struct {
-	Repositories map[string]string `yaml:"repositories"`
-	Compose      string            `yaml:"compose"`
+	Repositories map[string]string   `yaml:"repositories"`
+	Compose      string              `yaml:"compose"`
+	Scenarios    map[string]Scenario `yaml:"scenarios"`
 }
 
 func readConfig(dir string) (config, error) {
@@ -133,6 +156,11 @@ func readConfig(dir string) (config, error) {
 		}
 		c.Repositories[repo] = filepath.Clean(path)
 	}
+	for name, s := range c.Scenarios {
+		if err := s.check(); err != nil {
+			return c, fmt.Errorf("scenario %s: %w", name, err)
+		}
+	}
 	return c, nil
 }
 
@@ -145,7 +173,7 @@ func run(ctx context.Context, dir, program string, args ...string) ([]byte, erro
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
 	if err != nil {
-		return nil, fmt.Errorf("%s %s: %w: %s", program, strings.Join(args, " "), err, strings.TrimSpace(stderr.String()))
+		return out, fmt.Errorf("%s %s: %w: %s", program, strings.Join(args, " "), err, strings.TrimSpace(stderr.String()))
 	}
 	return out, nil
 }

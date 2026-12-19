@@ -72,9 +72,9 @@ func (cli CLI) Run(ctx context.Context, args ...string) error {
 			return result(Status{Name: e.Name, Project: e.Project, Directory: e.Directory, Services: []Service{}}, "Stopped "+e.Name)
 		}
 		if args[0] == "build" {
-			err = e.rebuild(ctx, args[2])
+			err = e.build(ctx, args[2])
 		} else if err = e.prepare(ctx, dir); err == nil {
-			err = e.up(ctx)
+			err = e.build(ctx, "")
 		}
 		if err != nil {
 			return err

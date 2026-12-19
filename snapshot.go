@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 )
 
 // Snapshot records the exact commits selected from a group of repositories.
@@ -26,11 +25,11 @@ func takeSnapshot(ctx context.Context, dir, name string) (Snapshot, error) {
 		return s, err
 	}
 	for repo, path := range c.Repositories {
-		rev, err := run(ctx, path, "jj", "log", "-r", "@", "--no-graph", "-T", "commit_id")
+		rev, err := workspaceCommit(ctx, path)
 		if err != nil {
 			return s, fmt.Errorf("snapshot %s: %w", repo, err)
 		}
-		s.Revisions[repo] = strings.TrimSpace(string(rev))
+		s.Revisions[repo] = rev
 	}
 	if err := initState(dir); err != nil {
 		return s, err

@@ -62,6 +62,40 @@ func TestThreeExperimentsListenOnDifferentLoopbackPorts(t *testing.T) {
 	}
 }
 
+func TestFailedFirstStartRollsBackContainersAndCanBeRetried(t *testing.T) {
+	dir := dockerStack(t, `services:
+  job:
+    image: alpine:3.21
+    command: ["sh","-c","exit 42"]
+    healthcheck:
+      test: ["CMD", "false"]
+      interval: 1s
+      retries: 2
+    volumes: ["jobs:/jobs"]
+volumes:
+  jobs:
+`)
+	createExperiment(t, dir, "a")
+	e, err := loadExperiment(dir, "a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cleanupStack(t, e)
+	err = (CLI{Directory: dir}).Run(t.Context(), "up", "a")
+	if err == nil {
+		t.Fatal("broken job reported success")
+	}
+	if ids, err := e.compose(t.Context(), "ps", "-aq"); err != nil || len(ids) != 0 {
+		t.Fatalf("left a failed container behind: %q, %v", ids, err)
+	}
+	if _, err := run(t.Context(), dir, "docker", "volume", "inspect", e.Project+"_jobs"); err == nil {
+		t.Fatal("partially seeded volume survived")
+	}
+	writeFile(t, filepath.Join(dir, "compose.yaml"), trialStack)
+	runCLI(t, dir, "up", "a")
+	containerID(t, e, "job")
+}
+
 func dockerStack(t *testing.T, compose string) string {
 	t.Helper()
 	if !*dockerTests {

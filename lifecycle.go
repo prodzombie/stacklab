@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 // Status lists the services and host endpoints of one experiment.
@@ -104,5 +105,22 @@ func (e Experiment) down(ctx context.Context) error {
 		return nil
 	}
 	_, err := e.compose(ctx, "down", "--volumes", "--remove-orphans")
+	return err
+}
+
+func (e Experiment) startWorkspaces(ctx context.Context, dir string) error {
+	previous, err := e.status(ctx)
+	if err != nil {
+		return err
+	}
+	if err := e.prepare(ctx, dir); err != nil {
+		return err
+	}
+	err = e.build(ctx, "")
+	if err != nil && len(previous.Services) == 0 {
+		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
+		defer cancel()
+		return errors.Join(err, e.down(cleanup))
+	}
 	return err
 }

@@ -75,8 +75,8 @@ func (cli CLI) Run(ctx context.Context, args ...string) error {
 			err = e.build(ctx, args[2])
 		} else if e.Replay {
 			err = e.startImages(ctx)
-		} else if err = e.prepare(ctx, dir); err == nil {
-			err = e.build(ctx, "")
+		} else {
+			err = e.startWorkspaces(ctx, dir)
 		}
 		if err != nil {
 			return err

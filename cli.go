@@ -7,15 +7,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
-
-	"go.yaml.in/yaml/v3"
 )
 
 // CLI runs Stacklab commands from a directory containing stacklab.yaml.
@@ -25,7 +21,7 @@ type CLI struct {
 }
 
 // Run executes one command and writes the result in text or JSON.
-func (cli CLI) Run(ctx context.Context, args ...string) error {
+func (cli CLI) Run(ctx context.Context, args ...string) (commandErr error) {
 	if cli.Stdout == nil {
 		cli.Stdout = io.Discard
 	}
@@ -35,14 +31,26 @@ func (cli CLI) Run(ctx context.Context, args ...string) error {
 	}
 	asJSON := slices.Contains(args, "--json")
 	args = slices.DeleteFunc(slices.Clone(args), func(s string) bool { return s == "--json" })
+	wroteJSON := false
+	defer func() {
+		if commandErr != nil && asJSON && !wroteJSON {
+			writeErr := json.NewEncoder(cli.Stdout).Encode(map[string]string{"error": commandErr.Error()})
+			if writeErr != nil {
+				commandErr = errors.Join(commandErr, writeErr)
+			}
+		}
+	}()
 	result := func(value any, message string) error {
 		if asJSON {
+			wroteJSON = true
 			return json.NewEncoder(cli.Stdout).Encode(value)
 		}
 		_, err := fmt.Fprintln(cli.Stdout, message)
 		return err
 	}
 	switch {
+	case len(args) == 0 || len(args) == 1 && (args[0] == "--help" || args[0] == "help" || args[0] == "-h"):
+		return result(map[string]any{"commands": commands}, usage())
 	case len(args) == 2 && args[0] == "snapshot":
 		snapshot, err := takeSnapshot(ctx, dir, args[1])
 		if err != nil {
@@ -56,11 +64,7 @@ func (cli CLI) Run(ctx context.Context, args ...string) error {
 		}
 		return result(e, e.Directory)
 	case len(args) == 2 && (args[0] == "up" || args[0] == "down"), len(args) == 3 && args[0] == "build":
-		e, err := loadExperiment(dir, args[1])
-		if err != nil {
-			return err
-		}
-		unlock, err := e.lock(ctx)
+		e, unlock, err := openLocked(ctx, dir, args[1])
 		if err != nil {
 			return err
 		}
@@ -87,11 +91,7 @@ func (cli CLI) Run(ctx context.Context, args ...string) error {
 		}
 		return result(status, status.text())
 	case len(args) == 4 && args[0] == "run" && args[2] == "--scenario":
-		e, err := loadExperiment(dir, args[1])
-		if err != nil {
-			return err
-		}
-		unlock, err := e.lock(ctx)
+		e, unlock, err := openLocked(ctx, dir, args[1])
 		if err != nil {
 			return err
 		}
@@ -128,11 +128,7 @@ func (cli CLI) Run(ctx context.Context, args ...string) error {
 		}
 		return result(status, status.text())
 	case len(args) == 4 && args[0] == "export" && args[2] == "-o":
-		e, err := loadExperiment(dir, args[1])
-		if err != nil {
-			return err
-		}
-		unlock, err := e.lock(ctx)
+		e, unlock, err := openLocked(ctx, dir, args[1])
 		if err != nil {
 			return err
 		}
@@ -157,56 +153,9 @@ func (cli CLI) Run(ctx context.Context, args ...string) error {
 		}
 		return result(items, strings.Join(lines, "\n"))
 	default:
-		return errors.New("usage: stacklab snapshot NAME | create NAME --from SNAPSHOT [--json]")
+		return errors.New(usage())
 	}
 }
-
-type config struct {
-	PublicEnvironment []string            `yaml:"public_environment"`
-	Repositories      map[string]string   `yaml:"repositories"`
-	Compose           string              `yaml:"compose"`
-	Scenarios         map[string]Scenario `yaml:"scenarios"`
-}
-
-func readConfig(dir string) (config, error) {
-	var c config
-	f, err := os.Open(filepath.Join(dir, "stacklab.yaml"))
-	if err != nil {
-		return c, err
-	}
-	defer f.Close()
-	decoder := yaml.NewDecoder(f)
-	decoder.KnownFields(true)
-	if err := decoder.Decode(&c); err != nil {
-		return c, fmt.Errorf("stacklab.yaml: %w", err)
-	}
-	if len(c.Repositories) == 0 {
-		return c, errors.New("stacklab.yaml: missing repositories")
-	}
-	if c.Compose == "" {
-		c.Compose = "compose.yaml"
-	}
-	if !filepath.IsAbs(c.Compose) {
-		c.Compose = filepath.Join(dir, c.Compose)
-	}
-	for repo, path := range c.Repositories {
-		if !validName.MatchString(repo) || path == "" {
-			return c, fmt.Errorf("invalid repository %q", repo)
-		}
-		if !filepath.IsAbs(path) {
-			path = filepath.Join(dir, path)
-		}
-		c.Repositories[repo] = filepath.Clean(path)
-	}
-	for name, s := range c.Scenarios {
-		if err := s.check(); err != nil {
-			return c, fmt.Errorf("scenario %s: %w", name, err)
-		}
-	}
-	return c, nil
-}
-
-var validName = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,62}$`)
 
 func run(ctx context.Context, dir, program string, args ...string) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, program, args...)
@@ -219,4 +168,21 @@ func run(ctx context.Context, dir, program string, args ...string) ([]byte, erro
 		return out, fmt.Errorf("%s %s: %w: %s", program, strings.Join(args, " "), err, strings.TrimSpace(stderr.String()))
 	}
 	return out, nil
+}
+
+var commands = []string{
+	"snapshot NAME",
+	"create NAME --from SNAPSHOT",
+	"up NAME",
+	"status",
+	"build NAME SERVICE",
+	"run NAME --scenario SCENARIO",
+	"compare A B --scenario SCENARIO",
+	"export NAME -o FILE.tar.gz",
+	"replay FILE.tar.gz [--name NAME]",
+	"down NAME",
+}
+
+func usage() string {
+	return "Usage\n  stacklab " + strings.Join(commands, "\n  stacklab ") + "\n\nUse --json with any command.\nRun from the directory containing stacklab.yaml.\nReplay accepts trusted archives in an empty directory.\nDown removes containers, networks and volumes and keeps your workspaces."
 }

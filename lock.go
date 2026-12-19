@@ -37,3 +37,12 @@ func (e Experiment) lock(ctx context.Context) (func(), error) {
 		}
 	}
 }
+
+func openLocked(ctx context.Context, dir, name string) (Experiment, func(), error) {
+	e, err := loadExperiment(dir, name)
+	if err != nil {
+		return e, nil, err
+	}
+	unlock, err := e.lock(ctx)
+	return e, unlock, err
+}

@@ -57,16 +57,24 @@ func (cli CLI) Run(ctx context.Context, args ...string) (commandErr error) {
 			return err
 		}
 		return result(snapshot, "Saved snapshot "+snapshot.Name)
-	case len(args) >= 2 && args[0] == "logs":
+	case len(args) >= 2 && args[0] == "logs", len(args) >= 3 && args[0] == "metrics":
 		g, err := experimentGrafana(dir, args[1])
 		if err != nil {
 			return err
 		}
-		logs, err := g.logs(ctx, args[2:])
+		var data interface{ text() string }
+		if args[0] == "logs" {
+			data, err = g.logs(ctx, args[2:])
+		} else {
+			data, err = g.metrics(ctx, args[2], args[3:])
+		}
 		if err != nil {
 			return err
 		}
-		return result(logs, logs.text())
+		if asJSON {
+			return result(data, "")
+		}
+		return result(data, data.text())
 	case len(args) == 4 && args[0] == "create" && args[2] == "--from":
 		e, err := create(ctx, dir, args[1], args[3])
 		if err != nil {
@@ -186,6 +194,7 @@ var commands = []string{
 	"up NAME",
 	"status",
 	"logs NAME [SERVICE] [--search TEXT] [--since DURATION] [--limit N]",
+	"metrics NAME PROMQL [--since DURATION [--step DURATION]] [--limit N]",
 	"build NAME SERVICE",
 	"run NAME --scenario SCENARIO",
 	"compare A B --scenario SCENARIO",
@@ -203,12 +212,16 @@ Replay accepts trusted archives in an empty directory.
 Down removes containers, networks and volumes and keeps your workspaces.
 
 Logs default to 100 matches in the last 15m (maximum 1000).
+Metrics default to an instant query and 100 series (maximum 1000).
+Use --since for a range with at most 1000 samples per series.
+Stacklab adds the experiment matcher to each PromQL selector.
 Set STACKLAB_GRAFANA_TOKEN to a read-only service account token.
 Configure data sources in stacklab.yaml
 
 observability:
   grafana_url: https://grafana.example.com
   loki_uid: my-loki
+  prometheus_uid: my-prometheus-or-mimir
 
 Use example/stacklab.alloy to label Docker targets with stacklab_experiment and stacklab_service.`
 }

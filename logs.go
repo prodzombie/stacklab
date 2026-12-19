@@ -42,12 +42,13 @@ func (g grafana) logs(ctx context.Context, args []string) (logResult, error) {
 	fs := flag.NewFlagSet("logs", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	search := fs.String("search", "", "literal text")
-	since := fs.Duration("since", 15*time.Minute, "log window")
+	since := 15 * time.Minute
+	fs.Func("since", "log window", positiveDuration(&since))
 	limit := fs.Int("limit", 100, "maximum entries")
 	if err := fs.Parse(args); err != nil {
 		return logResult{}, err
 	}
-	if fs.NArg() != 0 || *since <= 0 || *limit < 1 || *limit > 1000 {
+	if fs.NArg() != 0 || *limit < 1 || *limit > 1000 {
 		return logResult{}, errors.New("logs expects an optional service, positive --since and --limit between 1 and 1000")
 	}
 	selector := fmt.Sprintf(`{stacklab_experiment=%q`, g.project)
@@ -63,7 +64,7 @@ func (g grafana) logs(ctx context.Context, args []string) (logResult, error) {
 		"query":     {selector},
 		"direction": {"backward"},
 		"limit":     {strconv.Itoa(*limit + 1)},
-		"start":     {strconv.FormatInt(end.Add(-*since).UnixNano(), 10)},
+		"start":     {strconv.FormatInt(end.Add(-since).UnixNano(), 10)},
 		"end":       {strconv.FormatInt(end.UnixNano(), 10)},
 	}
 	var data lokiStreams

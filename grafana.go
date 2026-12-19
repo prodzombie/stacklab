@@ -19,6 +19,17 @@ type observability struct {
 	PrometheusUID string `yaml:"prometheus_uid"`
 }
 
+func positiveDuration(target *time.Duration) func(string) error {
+	return func(value string) error {
+		d, err := time.ParseDuration(value)
+		if err != nil || d <= 0 {
+			return errors.New("expected a positive duration such as 15m")
+		}
+		*target = d
+		return nil
+	}
+}
+
 type grafana struct {
 	observability
 	project string

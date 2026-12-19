@@ -73,6 +73,8 @@ func (cli CLI) Run(ctx context.Context, args ...string) error {
 		}
 		if args[0] == "build" {
 			err = e.build(ctx, args[2])
+		} else if e.Replay {
+			err = e.startImages(ctx)
 		} else if err = e.prepare(ctx, dir); err == nil {
 			err = e.build(ctx, "")
 		}
@@ -115,6 +117,16 @@ func (cli CLI) Run(ctx context.Context, args ...string) error {
 			return err
 		}
 		return result(report, report.text())
+	case (len(args) == 2 || len(args) == 4 && args[2] == "--name") && args[0] == "replay":
+		var name string
+		if len(args) == 4 {
+			name = args[3]
+		}
+		status, err := replay(ctx, dir, args[1], name)
+		if err != nil {
+			return err
+		}
+		return result(status, status.text())
 	case len(args) == 4 && args[0] == "export" && args[2] == "-o":
 		e, err := loadExperiment(dir, args[1])
 		if err != nil {

@@ -12,6 +12,7 @@ import (
 
 // Experiment identifies the workspaces and Compose project that belong to one trial.
 type Experiment struct {
+	Replay            bool                `json:"replay,omitempty"`
 	PublicEnvironment []string            `json:"public_environment,omitempty"`
 	Name              string              `json:"name"`
 	Directory         string              `json:"directory"`

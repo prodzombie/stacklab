@@ -83,3 +83,66 @@ scenarios:
 		t.Fatalf("unexpected archive entry: %v", err)
 	}
 }
+
+func TestReplayRestoresAnImageWithoutTheOriginalRepositoryOrTag(t *testing.T) {
+	dir := dockerStack(t, `services:
+  job:
+    build: ./api
+    command: ["sleep","300"]
+    environment: {TOKEN: original}
+    volumes: ["jobs:/jobs"]
+volumes:
+  jobs:
+`)
+	writeFile(t, filepath.Join(dir, "api", "Dockerfile"), "FROM alpine:3.21\nCOPY version /version\n")
+	writeFile(t, filepath.Join(dir, "stacklab.yaml"), `repositories: {api: api, worker: worker}
+scenarios:
+  inspect:
+    service: job
+    command: ["cat","/version"]
+    timeout: 15s
+`)
+	runCLI(t, dir, "snapshot", "source")
+	runCLI(t, dir, "create", "original", "--from", "source")
+	e, err := loadExperiment(dir, "original")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cleanupStack(t, e)
+	writeFile(t, filepath.Join(e.Directory, "api", "version"), "built")
+	runCLI(t, dir, "up", "original")
+	writeFile(t, filepath.Join(e.Directory, "api", "version"), "next")
+	target := t.TempDir()
+	bundle := filepath.Join(target, "replay.tar.gz")
+	runCLI(t, dir, "export", "original", "-o", bundle)
+	runCLI(t, dir, "down", "original")
+	if _, err := run(t.Context(), dir, "docker", "image", "rm", "localhost/"+e.Project+"-job:dev"); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("STACKLAB_JOB_TOKEN", "receiver")
+	raw := runCLI(t, target, "replay", bundle, "--json")
+	var status Status
+	if err := json.Unmarshal(raw, &status); err != nil {
+		t.Fatal(err)
+	}
+	replay, err := loadExperiment(target, status.Name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cleanupStack(t, replay)
+	if status.Name != "original" || status.Project == e.Project || len(status.Services) != 1 {
+		t.Fatalf("bad replay: %s", raw)
+	}
+	if _, err := os.Stat(filepath.Join(replay.Directory, "api")); !os.IsNotExist(err) {
+		t.Fatal("unexpected source checkout")
+	}
+	if out, err := replay.compose(t.Context(), "exec", "-T", "job", "printenv", "TOKEN"); err != nil || strings.TrimSpace(string(out)) != "receiver" {
+		t.Fatalf("missing receiver env: %s, %v", out, err)
+	}
+	runCLI(t, target, "down", status.Name)
+	runCLI(t, target, "up", status.Name)
+	out := runCLI(t, target, "run", status.Name, "--scenario", "inspect", "--json")
+	if !bytes.Contains(out, []byte(`"output":"built"`)) {
+		t.Fatalf("expected the archived build: %s", out)
+	}
+}

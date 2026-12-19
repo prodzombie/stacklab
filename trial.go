@@ -65,7 +65,7 @@ func (e Experiment) trial(ctx context.Context, s Scenario) (m Measurement, err e
 		_, downErr := tmp.compose(cleanup, "down", "--volumes", "--remove-orphans", "-t", "1")
 		err = errors.Join(err, downErr)
 	}()
-	if _, err := tmp.compose(ctx, "up", "--no-build", "--pull", "never", "--wait", "--wait-timeout", "120"); err != nil {
+	if err := tmp.startImages(ctx); err != nil {
 		return m, err
 	}
 	containers, err := tmp.compose(ctx, "ps", "-q")

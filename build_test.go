@@ -1,7 +1,10 @@
 package stacklab
 
 import (
+	"bytes"
+	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -40,5 +43,29 @@ func TestBuildRecordsTheWorkspaceRevisionInsteadOfTheOriginalSnapshot(t *testing
 	}
 	if saved["api"].Commit != revision {
 		t.Fatalf("lost the original build: %+v", saved)
+	}
+}
+
+func TestBrokenBuildKeepsTheLastWorkingConfigurationAndContainer(t *testing.T) {
+	dir := dockerStack(t, trialStack)
+	a := startExperiment(t, dir, "a")
+	original := containerID(t, a, "job")
+	path := filepath.Join(a.Directory, "compose.json")
+	before, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(a.Directory, "api", "Dockerfile"), "THIS_IS_NOT_A_DOCKERFILE\n")
+	writeFile(t, filepath.Join(dir, "compose.yaml"), "services:\n  job:\n    build: ./api\n")
+	err = (CLI{Directory: dir}).Run(t.Context(), "up", "a")
+	if err == nil || !strings.Contains(strings.ToLower(err.Error()), "dockerfile") {
+		t.Fatalf("expected a Dockerfile error: %v", err)
+	}
+	after, err := os.ReadFile(path)
+	if err != nil || !bytes.Equal(before, after) {
+		t.Fatalf("lost last working configuration: %s (%v)", after, err)
+	}
+	if got := containerID(t, a, "job"); got != original {
+		t.Fatalf("build failure replaced %s with %s", original, got)
 	}
 }

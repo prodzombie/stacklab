@@ -113,11 +113,21 @@ func (e Experiment) startWorkspaces(ctx context.Context, dir string) error {
 	if err != nil {
 		return err
 	}
+	path := filepath.Join(e.Directory, "compose.json")
+	var last json.RawMessage
+	if len(previous.Services) > 0 {
+		if err := readJSON(path, &last); err != nil {
+			return err
+		}
+	}
 	if err := e.prepare(ctx, dir); err != nil {
 		return err
 	}
 	err = e.build(ctx, "")
-	if err != nil && len(previous.Services) == 0 {
+	if err != nil && len(last) > 0 {
+		return errors.Join(err, replaceJSON(path, last))
+	}
+	if err != nil {
 		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
 		defer cancel()
 		return errors.Join(err, e.down(cleanup))

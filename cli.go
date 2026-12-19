@@ -54,6 +54,37 @@ func (cli CLI) Run(ctx context.Context, args ...string) error {
 			return err
 		}
 		return result(e, e.Directory)
+	case len(args) == 2 && args[0] == "up":
+		e, err := loadExperiment(dir, args[1])
+		if err != nil {
+			return err
+		}
+		unlock, err := e.lock(ctx)
+		if err != nil {
+			return err
+		}
+		defer unlock()
+		if err := e.prepare(ctx, dir); err != nil {
+			return err
+		}
+		if err := e.up(ctx); err != nil {
+			return err
+		}
+		status, err := e.status(ctx)
+		if err != nil {
+			return err
+		}
+		return result(status, status.text())
+	case len(args) == 1 && args[0] == "status":
+		items, err := allStatus(ctx, dir)
+		if err != nil {
+			return err
+		}
+		lines := []string{}
+		for _, s := range items {
+			lines = append(lines, s.text())
+		}
+		return result(items, strings.Join(lines, "\n"))
 	default:
 		return errors.New("usage: stacklab snapshot NAME | create NAME --from SNAPSHOT [--json]")
 	}

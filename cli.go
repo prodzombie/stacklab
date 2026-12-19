@@ -57,15 +57,18 @@ func (cli CLI) Run(ctx context.Context, args ...string) (commandErr error) {
 			return err
 		}
 		return result(snapshot, "Saved snapshot "+snapshot.Name)
-	case len(args) >= 2 && args[0] == "logs", len(args) >= 3 && args[0] == "metrics":
+	case len(args) >= 2 && (args[0] == "logs" || args[0] == "discover"), len(args) >= 3 && args[0] == "metrics":
 		g, err := experimentGrafana(dir, args[1])
 		if err != nil {
 			return err
 		}
 		var data interface{ text() string }
-		if args[0] == "logs" {
+		switch args[0] {
+		case "discover":
+			data, err = g.discover(ctx, args[2:])
+		case "logs":
 			data, err = g.logs(ctx, args[2:])
-		} else {
+		case "metrics":
 			data, err = g.metrics(ctx, args[2], args[3:])
 		}
 		if err != nil {
@@ -193,6 +196,7 @@ var commands = []string{
 	"create NAME --from SNAPSHOT",
 	"up NAME",
 	"status",
+	"discover NAME [--since DURATION]",
 	"logs NAME [SERVICE] [--search TEXT] [--since DURATION] [--limit N]",
 	"metrics NAME PROMQL [--since DURATION [--step DURATION]] [--limit N]",
 	"build NAME SERVICE",
@@ -211,6 +215,7 @@ Run from the directory containing stacklab.yaml.
 Replay accepts trusted archives in an empty directory.
 Down removes containers, networks and volumes and keeps your workspaces.
 
+Discover lists services, metric names and labels seen in the last 15m.
 Logs default to 100 matches in the last 15m (maximum 1000).
 Metrics default to an instant query and 100 series (maximum 1000).
 Use --since for a range with at most 1000 samples per series.

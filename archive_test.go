@@ -22,8 +22,12 @@ func TestExportIncludesTheImageButNoLocalCredentialsOrSourcePaths(t *testing.T) 
       MODE: development
 `)
 	t.Setenv("LOCAL_TOKEN", "secret-which-must-stay-local")
+	t.Setenv("STACKLAB_GRAFANA_TOKEN", "grafana-credential-for-local-queries")
 	writeFile(t, filepath.Join(dir, "stacklab.yaml"), `repositories: {api: api, worker: worker}
 public_environment: ["job.MODE"]
+observability:
+  grafana_url: https://local-grafana.example.org
+  loki_uid: local-logs
 scenarios:
   inspect:
     service: job
@@ -54,7 +58,7 @@ scenarios:
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, value := range []string{dir, e.Project, os.Getenv("LOCAL_TOKEN")} {
+	for _, value := range []string{dir, e.Project, os.Getenv("LOCAL_TOKEN"), os.Getenv("STACKLAB_GRAFANA_TOKEN"), "local-grafana.example.org", "local-logs"} {
 		if bytes.Contains(data, []byte(value)) {
 			t.Fatalf("nonportable value %q in manifest", value)
 		}

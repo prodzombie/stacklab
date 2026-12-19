@@ -57,6 +57,16 @@ func (cli CLI) Run(ctx context.Context, args ...string) (commandErr error) {
 			return err
 		}
 		return result(snapshot, "Saved snapshot "+snapshot.Name)
+	case len(args) >= 2 && args[0] == "logs":
+		g, err := experimentGrafana(dir, args[1])
+		if err != nil {
+			return err
+		}
+		logs, err := g.logs(ctx, args[2:])
+		if err != nil {
+			return err
+		}
+		return result(logs, logs.text())
 	case len(args) == 4 && args[0] == "create" && args[2] == "--from":
 		e, err := create(ctx, dir, args[1], args[3])
 		if err != nil {
@@ -175,6 +185,7 @@ var commands = []string{
 	"create NAME --from SNAPSHOT",
 	"up NAME",
 	"status",
+	"logs NAME [SERVICE] [--search TEXT] [--since DURATION] [--limit N]",
 	"build NAME SERVICE",
 	"run NAME --scenario SCENARIO",
 	"compare A B --scenario SCENARIO",
@@ -184,5 +195,20 @@ var commands = []string{
 }
 
 func usage() string {
-	return "Usage\n  stacklab " + strings.Join(commands, "\n  stacklab ") + "\n\nUse --json with any command.\nRun from the directory containing stacklab.yaml.\nReplay accepts trusted archives in an empty directory.\nDown removes containers, networks and volumes and keeps your workspaces."
+	return "Usage\n  stacklab " + strings.Join(commands, "\n  stacklab ") + `
+
+Use --json with any command.
+Run from the directory containing stacklab.yaml.
+Replay accepts trusted archives in an empty directory.
+Down removes containers, networks and volumes and keeps your workspaces.
+
+Logs default to 100 matches in the last 15m (maximum 1000).
+Set STACKLAB_GRAFANA_TOKEN to a read-only service account token.
+Configure data sources in stacklab.yaml
+
+observability:
+  grafana_url: https://grafana.example.com
+  loki_uid: my-loki
+
+Use example/stacklab.alloy to label Docker targets with stacklab_experiment and stacklab_service.`
 }

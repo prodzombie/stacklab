@@ -11,13 +11,14 @@ import (
 )
 
 type config struct {
+	Observability     observability       `yaml:"observability"`
 	PublicEnvironment []string            `yaml:"public_environment"`
 	Repositories      map[string]string   `yaml:"repositories"`
 	Compose           string              `yaml:"compose"`
 	Scenarios         map[string]Scenario `yaml:"scenarios"`
 }
 
-func readConfig(dir string) (config, error) {
+func loadConfig(dir string) (config, error) {
 	var c config
 	f, err := os.Open(filepath.Join(dir, "stacklab.yaml"))
 	if err != nil {
@@ -28,6 +29,14 @@ func readConfig(dir string) (config, error) {
 	decoder.KnownFields(true)
 	if err := decoder.Decode(&c); err != nil {
 		return c, fmt.Errorf("stacklab.yaml: %w", err)
+	}
+	return c, nil
+}
+
+func readConfig(dir string) (config, error) {
+	c, err := loadConfig(dir)
+	if err != nil {
+		return c, err
 	}
 	if len(c.Repositories) == 0 {
 		return c, errors.New("stacklab.yaml: missing repositories")

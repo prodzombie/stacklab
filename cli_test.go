@@ -15,7 +15,7 @@ func TestCommandHelpAndFailureUseTheSelectedOutputFormat(t *testing.T) {
 	if err := json.Unmarshal(raw, &help); err != nil {
 		t.Fatal(err)
 	}
-	for _, command := range []string{"snapshot", "create", "up", "status", "build", "run", "compare", "export", "replay", "down"} {
+	for _, command := range []string{"snapshot", "create", "up", "status", "logs", "build", "run", "compare", "export", "replay", "down"} {
 		if !strings.Contains(plain, command) || !strings.Contains(strings.Join(help.Commands, " "), command) {
 			t.Errorf("missing help for %s", command)
 		}

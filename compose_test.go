@@ -2,6 +2,7 @@ package stacklab
 
 import (
 	"encoding/json"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -95,5 +96,22 @@ func TestComposeRejectsSharedResourcesBeforeStartingContainers(t *testing.T) {
 				t.Fatalf("expected a %q error, got %v", tc.problem, err)
 			}
 		})
+	}
+}
+
+func TestMountCannotFollowASymlinkOutsideItsWorkspace(t *testing.T) {
+	dir := exampleRepositories(t)
+	if err := os.Symlink(t.TempDir(), filepath.Join(dir, "api", "shared")); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(dir, "compose.yaml"), "services:\n  api:\n    image: alpine:3.21\n    volumes: [./api/shared:/shared]\n")
+	runCLI(t, dir, "snapshot", "baseline")
+	createExperiment(t, dir, "a")
+	e, err := loadExperiment(dir, "a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.prepare(t.Context(), dir); err == nil || !strings.Contains(err.Error(), "shared") {
+		t.Fatalf("expected unsafe mount to be rejected, got %v", err)
 	}
 }

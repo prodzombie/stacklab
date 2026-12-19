@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
 	"path/filepath"
 )
 
@@ -85,7 +86,23 @@ func (e Experiment) source(c config, value any) (string, error) {
 	for repo, root := range c.Repositories {
 		sub, err := filepath.Rel(root, source)
 		if err == nil && filepath.IsLocal(sub) && e.Base.Revisions[repo] != "" {
-			return filepath.Join(e.Directory, repo, sub), nil
+			workspace := filepath.Join(e.Directory, repo)
+			info, err := os.Lstat(workspace)
+			if err != nil {
+				return "", err
+			}
+			if !info.IsDir() {
+				return "", fmt.Errorf("expected a workspace directory at %s", workspace)
+			}
+			confined, err := os.OpenRoot(workspace)
+			if err != nil {
+				return "", err
+			}
+			defer confined.Close()
+			if _, err := confined.Stat(sub); err != nil {
+				return "", fmt.Errorf("resolve %s inside workspace %s: %w", sub, repo, err)
+			}
+			return filepath.Join(workspace, sub), nil
 		}
 	}
 	return "", fmt.Errorf("%q is outside the experiment repositories", source)

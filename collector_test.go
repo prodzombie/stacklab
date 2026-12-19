@@ -21,19 +21,29 @@ func TestAlloyIdentifiesTheSameServiceInTwoExperiments(t *testing.T) {
 	}
 	writeFile(t, filepath.Join(collector, "stacklab.alloy"), string(module))
 	var targets strings.Builder
+	want := map[string]string{}
+	addTarget := func(marker, project, service string) {
+		t.Helper()
+		want[marker] = project
+		writeFile(t, filepath.Join(collector, marker+".log"), "marker-"+marker+"\n")
+		fmt.Fprintf(&targets, `{
+			__path__ = "/test/%s.log",
+			__meta_docker_container_label_com_docker_compose_project = %q,
+			__meta_docker_container_label_com_docker_compose_service = %q,
+		},`, marker, project, service)
+	}
 	for _, e := range []Experiment{a, b} {
 		raw, err := run(t.Context(), dir, "docker", "inspect", "--format", `{{index .Config.Labels "com.docker.compose.project"}} {{index .Config.Labels "com.docker.compose.service"}}`, containerID(t, e, "job"))
 		if err != nil {
 			t.Fatal(err)
 		}
 		project, service, _ := strings.Cut(strings.TrimSpace(string(raw)), " ")
-		writeFile(t, filepath.Join(collector, e.Name+".log"), "marker-"+e.Name+"\n")
-		fmt.Fprintf(&targets, `{
-			__path__ = "/test/%s.log",
-			__meta_docker_container_label_com_docker_compose_project = %q,
-			__meta_docker_container_label_com_docker_compose_service = %q,
-		},`, e.Name, project, service)
+		if project != e.Project {
+			t.Fatalf("unexpected Compose project %q", project)
+		}
+		addTarget(e.Name, project, service)
 	}
+	addTarget("trial", a.Project+"-trial-1234", "job")
 	writeFile(t, filepath.Join(collector, "test.alloy"), `
 import.file "stacklab" {
 	filename = "/test/stacklab.alloy"
@@ -62,14 +72,14 @@ loki.echo "test" {}
 		}
 		seen := map[string]bool{}
 		for line := range strings.Lines(string(logs)) {
-			for _, e := range []Experiment{a, b} {
-				if strings.Contains(line, "marker-"+e.Name) && strings.Contains(line, e.Project) &&
+			for marker, project := range want {
+				if strings.Contains(line, "marker-"+marker) && strings.Contains(line, project) &&
 					strings.Contains(line, "stacklab_experiment") && strings.Contains(line, "stacklab_service") && strings.Contains(line, "job") {
-					seen[e.Name] = true
+					seen[marker] = true
 				}
 			}
 		}
-		if len(seen) == 2 {
+		if len(seen) == len(want) {
 			return
 		}
 	}

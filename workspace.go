@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
+	"strings"
 )
 
 // Experiment identifies the workspaces and Compose project that belong to one trial.
@@ -42,6 +44,8 @@ func readJSON(path string, value any) error {
 	return nil
 }
 
+var commitID = regexp.MustCompile(`^[0-9a-f]{40}$`)
+
 func create(ctx context.Context, dir, name, from string) (Experiment, error) {
 	e, err := experimentAt(dir, name)
 	if err != nil {
@@ -67,6 +71,19 @@ func create(ctx context.Context, dir, name, from string) (Experiment, error) {
 		return e, err
 	}
 	defer unlock()
+	for repo, path := range c.Repositories {
+		id := e.Base.Revisions[repo]
+		if !commitID.MatchString(id) {
+			return e, fmt.Errorf("expected a full commit ID for %s", repo)
+		}
+		found, err := run(ctx, path, "jj", "--ignore-working-copy", "log", "--no-graph", "-r", id, "-T", "commit_id")
+		if err != nil {
+			return e, fmt.Errorf("resolve %s revision: %w", repo, err)
+		}
+		if strings.TrimSpace(string(found)) != id {
+			return e, fmt.Errorf("missing revision %s for %s", id, repo)
+		}
+	}
 	if err := os.MkdirAll(filepath.Dir(e.Directory), 0700); err != nil {
 		return e, err
 	}
@@ -75,10 +92,6 @@ func create(ctx context.Context, dir, name, from string) (Experiment, error) {
 	}
 	added := map[string]string{}
 	for repo, path := range c.Repositories {
-		if !validName.MatchString(repo) || e.Base.Revisions[repo] == "" {
-			err = fmt.Errorf("missing revision for %q", repo)
-			break
-		}
 		_, err = run(ctx, path, "jj", "workspace", "add", "--name", e.Project+"-"+repo, "-r", e.Base.Revisions[repo], filepath.Join(e.Directory, repo))
 		if err != nil {
 			break

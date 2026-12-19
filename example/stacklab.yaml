@@ -6,5 +6,6 @@ repositories:
 scenarios:
   processing:
     service: worker
+    in_place: true
     command: ["/worker", "run"]
     timeout: 30s

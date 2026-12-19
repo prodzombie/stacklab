@@ -146,7 +146,7 @@ func compare(ctx context.Context, dir, a, b, scenario string) (Comparison, error
 	}
 	s, ok := experiments[a].Scenarios[scenario]
 	other := experiments[b].Scenarios[scenario]
-	if !ok || s.Service != other.Service || !slices.Equal(s.Command, other.Command) || s.Timeout != other.Timeout {
+	if !ok || s.Service != other.Service || !slices.Equal(s.Command, other.Command) || s.Timeout != other.Timeout || s.InPlace != other.InPlace {
 		return Comparison{}, fmt.Errorf("both experiments must define the same scenario %q", scenario)
 	}
 	host, err := engine(ctx, dir)

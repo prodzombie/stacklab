@@ -6,12 +6,15 @@ import (
 	"errors"
 	"fmt"
 	"os/exec"
+	"strconv"
 	"strings"
 	"time"
 )
 
-// Scenario runs a command in a fresh container using a service's image and network.
+// Scenario runs a command in a fresh container by default.
+// InPlace uses the running service and its timeout utility to bound the command.
 type Scenario struct {
+	InPlace bool          `yaml:"in_place" json:"in_place,omitempty"`
 	Service string        `yaml:"service" json:"service"`
 	Command []string      `yaml:"command" json:"command"`
 	Timeout time.Duration `yaml:"timeout" json:"timeout_ns"`
@@ -32,6 +35,9 @@ func (m Measurement) text() string {
 }
 
 func (s Scenario) check() error {
+	if s.InPlace && (s.Timeout < time.Second || s.Timeout%time.Second != 0) {
+		return errors.New("in_place requires a timeout in whole seconds")
+	}
 	if s.Service == "" || strings.HasPrefix(s.Service, "-") || len(s.Command) == 0 || s.Command[0] == "" || s.Timeout <= 0 {
 		return errors.New("need a service, a command and a positive timeout")
 	}
@@ -39,6 +45,12 @@ func (s Scenario) check() error {
 }
 
 func (e Experiment) execute(ctx context.Context, s Scenario) Measurement {
+	if s.InPlace {
+		return measure(ctx, s, func(ctx context.Context) ([]byte, error) {
+			args := []string{"exec", "-T", s.Service, "timeout", "-s", "KILL", strconv.FormatInt(int64(s.Timeout/time.Second), 10)}
+			return e.compose(ctx, append(args, s.Command...)...)
+		})
+	}
 	name := e.Project + "-scenario"
 	m := measure(ctx, s, func(ctx context.Context) ([]byte, error) {
 		args := []string{"run", "--rm", "--no-deps", "-T", "--name", name, "--entrypoint", s.Command[0], s.Service}

@@ -1,10 +1,14 @@
 package stacklab
 
 import (
+	"bytes"
+	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -107,4 +111,62 @@ func get(t *testing.T, addr string) string {
 		t.Fatal(err)
 	}
 	return strings.TrimSpace(string(data))
+}
+
+func TestParallelExampleScenariosReachTheirOwnDatabase(t *testing.T) {
+	dir := setupExample(t)
+	names := []string{"feature-a", "feature-b", "bug-123"}
+	for _, name := range names {
+		createExperiment(t, dir, name)
+		e, err := loadExperiment(dir, name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cleanupStack(t, e)
+	}
+	parallel := func(action func(int, string) error) {
+		t.Helper()
+		var group sync.WaitGroup
+		for i, name := range names {
+			group.Go(func() {
+				if err := action(i, name); err != nil {
+					t.Errorf("%s: %v", name, err)
+				}
+			})
+		}
+		group.Wait()
+		if t.Failed() {
+			t.FailNow()
+		}
+	}
+	parallel(func(_ int, name string) error {
+		return (CLI{Directory: dir}).Run(t.Context(), "up", name)
+	})
+	for i, name := range names {
+		e, err := loadExperiment(dir, name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if rows := sql(t, e, "SELECT seq_tup_read FROM pg_stat_user_tables WHERE relname='jobs'"); rows != "0" {
+			t.Fatalf("health checks read %s rows before the first scenario", rows)
+		}
+		sql(t, e, fmt.Sprintf("UPDATE jobs SET value=value+%d WHERE id=1", i))
+	}
+	for range 4 {
+		parallel(func(i int, name string) error {
+			var out bytes.Buffer
+			if err := (CLI{Directory: dir, Stdout: &out}).Run(t.Context(), "run", name, "--scenario", "processing", "--json"); err != nil {
+				return err
+			}
+			var result Measurement
+			if err := json.Unmarshal(out.Bytes(), &result); err != nil {
+				return err
+			}
+			if result.Metrics["total"] != float64(5050+i) {
+				return fmt.Errorf("wrong database: %+v", result)
+			}
+			t.Logf("%s total %.0f latency %.2fms", name, result.Metrics["total"], result.Metrics["latency_ms"])
+			return nil
+		})
+	}
 }

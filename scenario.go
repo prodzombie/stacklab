@@ -38,10 +38,30 @@ func (s Scenario) check() error {
 }
 
 func (e Experiment) execute(ctx context.Context, s Scenario) Measurement {
-	return measure(ctx, s, func(ctx context.Context) ([]byte, error) {
-		args := []string{"run", "--rm", "--no-deps", "-T", "--name", e.Project + "-scenario", "--entrypoint", s.Command[0], s.Service}
+	name := e.Project + "-scenario"
+	m := measure(ctx, s, func(ctx context.Context) ([]byte, error) {
+		args := []string{"run", "--rm", "--no-deps", "-T", "--name", name, "--entrypoint", s.Command[0], s.Service}
 		return e.compose(ctx, append(args, s.Command[1:]...)...)
 	})
+	if m.ExitCode == -1 {
+		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+		defer cancel()
+		id, err := run(cleanup, e.Directory, "docker", "container", "inspect", "--format", `{{.Id}} {{index .Config.Labels "com.docker.compose.project"}}`, name)
+		fields := strings.Fields(string(id))
+		if err == nil && len(fields) == 2 && fields[1] == e.Project {
+			_, err = run(cleanup, e.Directory, "docker", "kill", fields[0])
+			if err == nil {
+				_, err = run(cleanup, e.Directory, "docker", "rm", "-f", fields[0])
+			}
+		}
+		if err != nil && strings.Contains(err.Error(), "No such") {
+			err = nil
+		}
+		if err != nil {
+			m.Error += "; cleanup: " + err.Error()
+		}
+	}
+	return m
 }
 
 func measure(ctx context.Context, s Scenario, execute func(context.Context) ([]byte, error)) Measurement {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -45,5 +46,27 @@ func TestAgentCanRunTheExampleScenario(t *testing.T) {
 	}
 	if report.ExitCode != 0 || report.Duration <= 0 || report.Metrics["total"] != 5050 || report.Metrics["latency_ms"] <= 0 {
 		t.Fatalf("unexpected report: %s", raw)
+	}
+}
+
+func TestTimedOutScenarioLeavesTheExperimentReadyForAnotherRun(t *testing.T) {
+	dir := dockerStack(t, `services:
+  job:
+    image: alpine:3.21
+    command: ["sleep","300"]
+`)
+	e := startExperiment(t, dir, "a")
+	slow := Scenario{Service: "job", Command: []string{"sleep", "30"}, Timeout: 3 * time.Second}
+	result := e.execute(t.Context(), slow)
+	if result.Duration > 10*time.Second || !strings.Contains(result.Error, "deadline exceeded") {
+		t.Fatalf("timeout was not enforced: %+v", result)
+	}
+	if _, err := run(t.Context(), dir, "docker", "inspect", e.Project+"-scenario"); err == nil {
+		t.Fatalf("scenario container is still running: %+v", result)
+	}
+	next := Scenario{Service: "job", Command: []string{"sh", "-c", "echo retry; exit 7"}, Timeout: 10 * time.Second}
+	result = e.execute(t.Context(), next)
+	if result.ExitCode != 7 || result.Output != "retry" {
+		t.Fatalf("unexpected result on retry: %+v", result)
 	}
 }

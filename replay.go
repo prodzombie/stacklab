@@ -45,6 +45,7 @@ func replay(ctx context.Context, dir, path, name string) (Status, error) {
 		return Status{}, err
 	}
 	e.Replay = true
+	e.Required = m.Required
 	e.Base = m.Base
 	e.Scenarios = m.Scenarios
 	if err := m.configureReplay(e.Project); err != nil {
@@ -107,11 +108,18 @@ func readManifest(tr *tar.Reader) (manifest, error) {
 	return m, nil
 }
 
-func (m manifest) configureReplay(project string) error {
-	for _, key := range m.Required {
+func requireInputs(keys []string) error {
+	for _, key := range keys {
 		if os.Getenv(key) == "" {
 			return fmt.Errorf("set %s for replay", key)
 		}
+	}
+	return nil
+}
+
+func (m manifest) configureReplay(project string) error {
+	if err := requireInputs(m.Required); err != nil {
+		return err
 	}
 	for _, s := range m.Scenarios {
 		if err := s.check(); err != nil {

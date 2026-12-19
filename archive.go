@@ -142,7 +142,7 @@ func (m *manifest) portableEnvironment(public []string) error {
 				return fmt.Errorf("ambiguous replay variable %s", variable)
 			}
 			inputs[variable] = true
-			env[key] = "${" + variable + ":?required for replay}"
+			env[key] = "${" + variable + "-}"
 		}
 	}
 	m.Required = slices.Sorted(maps.Keys(inputs))

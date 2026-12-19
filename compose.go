@@ -18,6 +18,11 @@ type composeModel struct {
 }
 
 func (e Experiment) compose(ctx context.Context, args ...string) ([]byte, error) {
+	if len(args) > 0 && (args[0] == "up" || args[0] == "run") {
+		if err := requireInputs(e.Required); err != nil {
+			return nil, err
+		}
+	}
 	base := []string{"compose", "-p", e.Project, "-f", "compose.json"}
 	return run(ctx, e.Directory, "docker", append(base, args...)...)
 }

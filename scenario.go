@@ -19,11 +19,12 @@ type Scenario struct {
 
 // Measurement records one command's wall time, exit status, output and optional numeric metrics.
 type Measurement struct {
-	Duration time.Duration      `json:"duration_ns"`
-	ExitCode int                `json:"exit_code"`
-	Output   string             `json:"output,omitempty"`
-	Metrics  map[string]float64 `json:"metrics,omitempty"`
-	Error    string             `json:"error,omitempty"`
+	Resources []ResourceSample   `json:"resources,omitempty"`
+	Duration  time.Duration      `json:"duration_ns"`
+	ExitCode  int                `json:"exit_code"`
+	Output    string             `json:"output,omitempty"`
+	Metrics   map[string]float64 `json:"metrics,omitempty"`
+	Error     string             `json:"error,omitempty"`
 }
 
 func (m Measurement) text() string {

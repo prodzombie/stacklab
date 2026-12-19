@@ -1,6 +1,8 @@
 package stacklab
 
 import (
+	"encoding/json"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -40,5 +42,50 @@ func TestTrialStartsFreshAndLeavesExistingDataUntouched(t *testing.T) {
 	matches, err := filepath.Glob(filepath.Join(a.Directory, "trial-*"))
 	if err != nil || len(matches) != 0 {
 		t.Fatalf("found temporary project directories: %s (%v)", strings.Join(matches, ", "), err)
+	}
+}
+
+func TestAgentCanCompareExperimentsAndKeepTheReport(t *testing.T) {
+	dir := dockerStack(t, strings.Replace(trialStack, "    image:", "    environment:\n      DELAY: \"${DELAY}\"\n    image:", 1))
+	writeFile(t, filepath.Join(dir, "stacklab.yaml"), `repositories: {api: api, worker: worker}
+scenarios:
+  batch:
+    service: job
+    command:
+      - sh
+      - -c
+      - 'test ! -e /jobs/seen && touch /jobs/seen && sleep "$DELAY" && echo "{\"pause\":$DELAY}"'
+    timeout: 15s
+`)
+	t.Setenv("DELAY", "0")
+	a := startExperiment(t, dir, "a")
+	t.Setenv("DELAY", "1")
+	b := startExperiment(t, dir, "b")
+	raw := runCLI(t, dir, "compare", "a", "b", "--scenario", "batch", "--json")
+	var report struct {
+		Scenario string
+		Host     struct {
+			CPUs         int
+			Memory       int64 `json:"memory_bytes"`
+			Architecture string
+		}
+		Running []string
+		Change  float64 `json:"change_percent"`
+		A, B    Variant
+	}
+	if err := json.Unmarshal(raw, &report); err != nil {
+		t.Fatal(err)
+	}
+	if report.Scenario != "batch" || report.Host.CPUs == 0 || report.Host.Memory == 0 || report.Host.Architecture == "" || strings.Join(report.Running, ",") != "a,b" {
+		t.Fatalf("missing context: %s", raw)
+	}
+	if report.Change <= 0 || report.B.Metrics["pause"].Median != 1 || len(report.A.Runs) != 10 || len(report.B.Runs) != 10 {
+		t.Fatalf("missing slowdown: %s", raw)
+	}
+	for _, e := range []Experiment{a, b} {
+		data, err := os.ReadFile(filepath.Join(e.Directory, "comparison.json"))
+		if err != nil || string(data) != string(raw) {
+			t.Errorf("missing result for %s: %v", e.Name, err)
+		}
 	}
 }

@@ -106,6 +106,12 @@ func (cli CLI) Run(ctx context.Context, args ...string) error {
 			return errors.New(m.Error)
 		}
 		return nil
+	case len(args) == 5 && args[0] == "compare" && args[3] == "--scenario":
+		report, err := compare(ctx, dir, args[1], args[2], args[4])
+		if err != nil {
+			return err
+		}
+		return result(report, report.text())
 	case len(args) == 1 && args[0] == "status":
 		items, err := allStatus(ctx, dir)
 		if err != nil {

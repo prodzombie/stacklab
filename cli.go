@@ -99,6 +99,9 @@ func (cli CLI) Run(ctx context.Context, args ...string) error {
 			return fmt.Errorf("unknown scenario %q", args[3])
 		}
 		m := e.execute(ctx, s)
+		if err := replaceJSON(filepath.Join(e.Directory, "run.json"), savedRun{Scenario: args[3], Result: m}); err != nil {
+			return err
+		}
 		if err := result(m, m.text()); err != nil {
 			return err
 		}
@@ -112,6 +115,25 @@ func (cli CLI) Run(ctx context.Context, args ...string) error {
 			return err
 		}
 		return result(report, report.text())
+	case len(args) == 4 && args[0] == "export" && args[2] == "-o":
+		e, err := loadExperiment(dir, args[1])
+		if err != nil {
+			return err
+		}
+		unlock, err := e.lock(ctx)
+		if err != nil {
+			return err
+		}
+		defer unlock()
+		target := args[3]
+		if !filepath.IsAbs(target) {
+			target = filepath.Join(dir, target)
+		}
+		info, err := e.export(ctx, target)
+		if err != nil {
+			return err
+		}
+		return result(info, info.text())
 	case len(args) == 1 && args[0] == "status":
 		items, err := allStatus(ctx, dir)
 		if err != nil {
@@ -128,9 +150,10 @@ func (cli CLI) Run(ctx context.Context, args ...string) error {
 }
 
 type config struct {
-	Repositories map[string]string   `yaml:"repositories"`
-	Compose      string              `yaml:"compose"`
-	Scenarios    map[string]Scenario `yaml:"scenarios"`
+	PublicEnvironment []string            `yaml:"public_environment"`
+	Repositories      map[string]string   `yaml:"repositories"`
+	Compose           string              `yaml:"compose"`
+	Scenarios         map[string]Scenario `yaml:"scenarios"`
 }
 
 func readConfig(dir string) (config, error) {

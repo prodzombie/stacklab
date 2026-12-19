@@ -56,6 +56,11 @@ func create(ctx context.Context, dir, name, from string) (Experiment, error) {
 	if len(c.Repositories) != len(e.Base.Revisions) {
 		return e, errors.New("snapshot and configuration list different repositories")
 	}
+	unlock, err := e.lock(ctx)
+	if err != nil {
+		return e, err
+	}
+	defer unlock()
 	if err := os.MkdirAll(filepath.Dir(e.Directory), 0700); err != nil {
 		return e, err
 	}

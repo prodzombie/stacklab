@@ -25,6 +25,9 @@ type CLI struct {
 
 // Run executes one command and writes the result in text or JSON.
 func (cli CLI) Run(ctx context.Context, args ...string) error {
+	if cli.Stdout == nil {
+		cli.Stdout = io.Discard
+	}
 	dir, err := filepath.Abs(cli.Directory)
 	if err != nil {
 		return err

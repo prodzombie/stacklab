@@ -3,6 +3,7 @@ package stacklab
 import (
 	"encoding/json"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -68,5 +69,31 @@ volumes:
 	}
 	if api.Command[1] != "$$HOME" {
 		t.Errorf("command interpolated twice: %q", api.Command)
+	}
+}
+
+func TestComposeRejectsSharedResourcesBeforeStartingContainers(t *testing.T) {
+	dir := exampleRepositories(t)
+	runCLI(t, dir, "snapshot", "baseline")
+	createExperiment(t, dir, "a")
+	e, err := loadExperiment(dir, "a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ name, config, problem string }{
+		{"host network", "    network_mode: host", "network_mode"},
+		{"external network", "networks:\n  default:\n    external: true", "network"},
+		{"explicit volume name", "    volumes: [data:/data]\nvolumes:\n  data:\n    name: shared", "volume"},
+		{"external volume", "    volumes: [data:/data]\nvolumes:\n  data:\n    external: true", "volume"},
+		{"host mount", "    volumes: [/tmp:/shared]", "outside"},
+		{"shared local driver", "    volumes: [data:/data]\nvolumes:\n  data:\n    driver_opts: {type: none, o: bind, device: /tmp}", "volume"},
+		{"absolute Dockerfile", "    build: {context: ./api, dockerfile: /tmp/Dockerfile}", "dockerfile"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			writeFile(t, filepath.Join(dir, "compose.yaml"), "services:\n  api:\n    image: alpine\n"+tc.config+"\n")
+			if err := e.prepare(t.Context(), dir); err == nil || !strings.Contains(err.Error(), tc.problem) {
+				t.Fatalf("expected a %q error, got %v", tc.problem, err)
+			}
+		})
 	}
 }

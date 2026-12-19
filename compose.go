@@ -35,6 +35,9 @@ func (e Experiment) prepare(ctx context.Context, dir string) error {
 	if err := json.Unmarshal(data, &model); err != nil {
 		return err
 	}
+	if err := model.checkIsolation(e.Project); err != nil {
+		return err
+	}
 	for name, s := range model.Services {
 		delete(s, "container_name")
 		for _, p := range entries(s, "ports") {
@@ -81,4 +84,34 @@ func (e Experiment) source(c config, value any) (string, error) {
 		}
 	}
 	return "", fmt.Errorf("%q is outside the experiment repositories", source)
+}
+
+func (m composeModel) checkIsolation(project string) error {
+	for name, v := range m.Volumes {
+		if v["external"] == true || v["name"] != project+"_"+name || v["driver_opts"] != nil || v["driver"] != nil && v["driver"] != "local" {
+			return fmt.Errorf("volume %q must be local and scoped to the Compose project", name)
+		}
+	}
+	for name, n := range m.Networks {
+		if n["external"] == true || n["name"] != project+"_"+name || n["driver"] != nil && n["driver"] != "bridge" {
+			return fmt.Errorf("network %q must belong to the Compose project", name)
+		}
+	}
+	for name, s := range m.Services {
+		if mode := s["network_mode"]; mode != nil && mode != "none" {
+			return fmt.Errorf("service %s uses network_mode %v outside the project network", name, mode)
+		}
+		if s["volumes_from"] != nil {
+			return fmt.Errorf("service %s inherits volumes from another container", name)
+		}
+		if build, ok := s["build"].(object); ok {
+			if path, ok := build["dockerfile"].(string); ok && !filepath.IsLocal(path) {
+				return fmt.Errorf("service %s has a dockerfile outside its build context", name)
+			}
+			if build["additional_contexts"] != nil || build["tags"] != nil {
+				return fmt.Errorf("service %s has additional build contexts or tags shared between projects", name)
+			}
+		}
+	}
+	return nil
 }

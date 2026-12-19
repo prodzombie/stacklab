@@ -77,3 +77,14 @@ func runCLI(t *testing.T, dir string, args ...string) []byte {
 	}
 	return out.Bytes()
 }
+
+func TestGeneratedStateStaysOutOfTheParentRepository(t *testing.T) {
+	dir := exampleRepositories(t)
+	jj(t, dir, "git", "init", "--colocate")
+	runCLI(t, dir, "snapshot", "baseline")
+	createExperiment(t, dir, "a")
+	files := jj(t, dir, "file", "list")
+	if strings.Contains(files, ".stacklab/") {
+		t.Fatalf("jj tracked private experiment state:\n%s", files)
+	}
+}

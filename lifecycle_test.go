@@ -116,3 +116,35 @@ func pingRedis(t *testing.T, addr string) string {
 	}
 	return strings.TrimSpace(result)
 }
+
+func TestDownPreservesEditsAndOtherRunningExperiments(t *testing.T) {
+	dir := dockerStack(t, `services:
+  cache:
+    image: redis:7.4-alpine
+    ports: ["6379"]
+    volumes: ["cache:/data"]
+volumes:
+  cache:
+`)
+	a := startExperiment(t, dir, "a")
+	b := startExperiment(t, dir, "b")
+	file := filepath.Join(a.Directory, "api", "version")
+	writeFile(t, file, "unfinished")
+	runCLI(t, dir, "down", "a", "--json")
+	runCLI(t, dir, "down", "a")
+	version, err := os.ReadFile(file)
+	if err != nil || string(version) != "unfinished" {
+		t.Fatalf("edits lost: %q, %v", version, err)
+	}
+	stopped, err := a.status(t.Context())
+	if err != nil || len(stopped.Services) != 0 {
+		t.Fatalf("A still active: %+v, %v", stopped, err)
+	}
+	if _, err := run(t.Context(), dir, "docker", "volume", "inspect", a.Project+"_cache"); err == nil {
+		t.Fatal("temporary volume still exists")
+	}
+	status, err := b.status(t.Context())
+	if err != nil || len(status.Services) != 1 || pingRedis(t, status.Services[0].Endpoints[0]) != "+PONG" {
+		t.Fatalf("B interrupted: %+v, %v", status, err)
+	}
+}

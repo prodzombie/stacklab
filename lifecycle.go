@@ -103,3 +103,11 @@ func allStatus(ctx context.Context, dir string) ([]Status, error) {
 	}
 	return result, nil
 }
+
+func (e Experiment) down(ctx context.Context) error {
+	if _, err := os.Stat(filepath.Join(e.Directory, "compose.json")); errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	_, err := e.compose(ctx, "down", "--volumes", "--remove-orphans")
+	return err
+}

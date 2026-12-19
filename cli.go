@@ -54,7 +54,7 @@ func (cli CLI) Run(ctx context.Context, args ...string) error {
 			return err
 		}
 		return result(e, e.Directory)
-	case len(args) == 2 && args[0] == "up":
+	case len(args) == 2 && (args[0] == "up" || args[0] == "down"):
 		e, err := loadExperiment(dir, args[1])
 		if err != nil {
 			return err
@@ -64,6 +64,12 @@ func (cli CLI) Run(ctx context.Context, args ...string) error {
 			return err
 		}
 		defer unlock()
+		if args[0] == "down" {
+			if err := e.down(ctx); err != nil {
+				return err
+			}
+			return result(Status{Name: e.Name, Project: e.Project, Directory: e.Directory, Services: []Service{}}, "Stopped "+e.Name)
+		}
 		if err := e.prepare(ctx, dir); err != nil {
 			return err
 		}

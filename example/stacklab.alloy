@@ -1,0 +1,23 @@
+declare "targets" {
+	argument "input" {}
+
+	discovery.relabel "stacklab" {
+		targets = argument.input.value
+
+		rule {
+			source_labels = ["__meta_docker_container_label_com_docker_compose_project"]
+			regex         = "(sl-.+-[0-9a-f]{12}(-trial-[0-9]+)?)"
+			target_label  = "stacklab_experiment"
+		}
+
+		rule {
+			source_labels = ["stacklab_experiment", "__meta_docker_container_label_com_docker_compose_service"]
+			regex         = ".+;(.+)"
+			target_label  = "stacklab_service"
+		}
+	}
+
+	export "output" {
+		value = discovery.relabel.stacklab.output
+	}
+}

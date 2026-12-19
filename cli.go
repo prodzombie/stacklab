@@ -61,6 +61,7 @@ func (cli CLI) Run(ctx context.Context, args ...string) error {
 
 type config struct {
 	Repositories map[string]string `yaml:"repositories"`
+	Compose      string            `yaml:"compose"`
 }
 
 func readConfig(dir string) (config, error) {
@@ -77,6 +78,21 @@ func readConfig(dir string) (config, error) {
 	}
 	if len(c.Repositories) == 0 {
 		return c, errors.New("stacklab.yaml: missing repositories")
+	}
+	if c.Compose == "" {
+		c.Compose = "compose.yaml"
+	}
+	if !filepath.IsAbs(c.Compose) {
+		c.Compose = filepath.Join(dir, c.Compose)
+	}
+	for repo, path := range c.Repositories {
+		if !validName.MatchString(repo) || path == "" {
+			return c, fmt.Errorf("invalid repository %q", repo)
+		}
+		if !filepath.IsAbs(path) {
+			path = filepath.Join(dir, path)
+		}
+		c.Repositories[repo] = filepath.Clean(path)
 	}
 	return c, nil
 }

@@ -1,0 +1,84 @@
+package stacklab
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"path/filepath"
+)
+
+type object = map[string]any
+
+type composeModel struct {
+	Services map[string]object `json:"services"`
+	Networks map[string]object `json:"networks,omitempty"`
+	Volumes  map[string]object `json:"volumes,omitempty"`
+	Secrets  map[string]object `json:"secrets,omitempty"`
+	Configs  map[string]object `json:"configs,omitempty"`
+}
+
+func (e Experiment) compose(ctx context.Context, args ...string) ([]byte, error) {
+	base := []string{"compose", "-p", e.Project, "-f", "compose.json"}
+	return run(ctx, e.Directory, "docker", append(base, args...)...)
+}
+
+func (e Experiment) prepare(ctx context.Context, dir string) error {
+	c, err := readConfig(dir)
+	if err != nil {
+		return err
+	}
+	data, err := run(ctx, dir, "docker", "compose", "-p", e.Project, "-f", c.Compose, "config", "--format", "json")
+	if err != nil {
+		return err
+	}
+	var model composeModel
+	if err := json.Unmarshal(data, &model); err != nil {
+		return err
+	}
+	for name, s := range model.Services {
+		delete(s, "container_name")
+		for _, p := range entries(s, "ports") {
+			delete(p, "published")
+			p["host_ip"] = "127.0.0.1"
+		}
+		if build, ok := s["build"].(object); ok {
+			build["context"], err = e.source(c, build["context"])
+			if err != nil {
+				return fmt.Errorf("build %s: %w", name, err)
+			}
+			s["image"] = "localhost/" + e.Project + "-" + name + ":dev"
+			s["pull_policy"] = "never"
+		}
+		for _, v := range entries(s, "volumes") {
+			if v["type"] == "bind" {
+				v["source"], err = e.source(c, v["source"])
+				if err != nil {
+					return fmt.Errorf("mount %s: %w", name, err)
+				}
+			}
+		}
+	}
+	return replaceJSON(filepath.Join(e.Directory, "compose.json"), model)
+}
+
+func entries(s object, key string) []object {
+	values, _ := s[key].([]any)
+	var result []object
+	for _, v := range values {
+		if item, ok := v.(object); ok {
+			result = append(result, item)
+		}
+	}
+	return result
+}
+
+func (e Experiment) source(c config, value any) (string, error) {
+	source, _ := value.(string)
+	for repo, root := range c.Repositories {
+		sub, err := filepath.Rel(root, source)
+		if err == nil && filepath.IsLocal(sub) && e.Base.Revisions[repo] != "" {
+			return filepath.Join(e.Directory, repo, sub), nil
+		}
+	}
+	return "", fmt.Errorf("%q is outside the experiment repositories", source)
+}

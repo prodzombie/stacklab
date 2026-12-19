@@ -73,9 +73,6 @@ func create(ctx context.Context, dir, name, from string) (Experiment, error) {
 			err = fmt.Errorf("missing revision for %q", repo)
 			break
 		}
-		if !filepath.IsAbs(path) {
-			path = filepath.Join(dir, path)
-		}
 		_, err = run(ctx, path, "jj", "workspace", "add", "--name", e.Project+"-"+repo, "-r", e.Base.Revisions[repo], filepath.Join(e.Directory, repo))
 		if err != nil {
 			break
@@ -93,4 +90,19 @@ func create(ctx context.Context, dir, name, from string) (Experiment, error) {
 		err = errors.Join(err, os.RemoveAll(e.Directory))
 	}
 	return e, err
+}
+
+func loadExperiment(dir, name string) (Experiment, error) {
+	e, err := experimentAt(dir, name)
+	if err != nil {
+		return e, err
+	}
+	var stored Experiment
+	if err := readJSON(filepath.Join(e.Directory, "experiment.json"), &stored); err != nil {
+		return e, err
+	}
+	if e.Project != stored.Project || e.Directory != stored.Directory || e.Name != stored.Name {
+		return e, fmt.Errorf("experiment %q no longer matches its directory", name)
+	}
+	return stored, nil
 }

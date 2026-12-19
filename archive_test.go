@@ -84,6 +84,18 @@ scenarios:
 	}
 }
 
+func TestPrivateEnvironmentValuesCannotReappearInExportedCommands(t *testing.T) {
+	token := "private-credential"
+	m := manifest{Compose: composeModel{Services: map[string]object{
+		"api":    {"environment": object{"TOKEN": token}},
+		"worker": {"command": []any{"request", "--header=Bearer " + token}},
+	}}}
+	err := m.portableEnvironment(nil)
+	if err == nil || strings.Contains(err.Error(), token) || !strings.Contains(err.Error(), "TOKEN") {
+		t.Fatalf("expected a safe reference to TOKEN, got %v", err)
+	}
+}
+
 func TestReplayRestoresAnImageWithoutTheOriginalRepositoryOrTag(t *testing.T) {
 	dir := dockerStack(t, `services:
   job:

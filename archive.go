@@ -2,6 +2,7 @@ package stacklab
 
 import (
 	"archive/tar"
+	"bytes"
 	"compress/gzip"
 	"context"
 	"encoding/json"
@@ -131,7 +132,17 @@ var envKey = regexp.MustCompile(`[^A-Z0-9_]`)
 
 func (m *manifest) portableEnvironment(public []string) error {
 	inputs := map[string]bool{}
+	private := map[string]string{}
+	var commands []any
+	for _, scenario := range m.Scenarios {
+		commands = append(commands, scenario.Command)
+	}
 	for name, s := range m.Compose.Services {
+		for _, field := range []string{"command", "entrypoint", "healthcheck", "labels", "logging", "post_start", "pre_stop"} {
+			if s[field] != nil {
+				commands = append(commands, s[field])
+			}
+		}
 		env, _ := s["environment"].(object)
 		for key := range env {
 			if slices.Contains(public, name+"."+key) {
@@ -142,7 +153,20 @@ func (m *manifest) portableEnvironment(public []string) error {
 				return fmt.Errorf("ambiguous replay variable %s", variable)
 			}
 			inputs[variable] = true
+			if value, ok := env[key].(string); ok && value != "" {
+				private[name+"."+key] = value
+			}
 			env[key] = "${" + variable + "-}"
+		}
+	}
+	payload, err := json.Marshal(commands)
+	if err != nil {
+		return err
+	}
+	for key, value := range private {
+		encoded, _ := json.Marshal(value)
+		if bytes.Contains(payload, encoded[1:len(encoded)-1]) {
+			return fmt.Errorf("private variable %s also appears outside the environment; reference it at runtime or mark it public if safe", key)
 		}
 	}
 	m.Required = slices.Sorted(maps.Keys(inputs))

@@ -1,9 +1,12 @@
 package stacklab
 
 import (
+	"io"
+	"net/http"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestExamplesStartWithEqualButIndependentData(t *testing.T) {
@@ -45,4 +48,63 @@ func sql(t *testing.T, e Experiment, query string) string {
 		t.Fatal(err)
 	}
 	return strings.TrimSpace(string(raw))
+}
+
+func TestRebuildingOneServiceLeavesOtherContainersAndDataUntouched(t *testing.T) {
+	dir := setupExample(t)
+	a := startExperiment(t, dir, "a")
+	b := startExperiment(t, dir, "b")
+	sql(t, a, "DELETE FROM jobs WHERE id=1")
+	beforeDB := containerID(t, a, "db")
+	beforeAPI := containerID(t, b, "api")
+	writeFile(t, filepath.Join(a.Directory, "api", "query.go"), "package main\n\nconst query = \"SELECT sum(value) * 2 FROM jobs\"\n")
+	runCLI(t, dir, "build", "a", "api", "--json")
+	if got := get(t, endpoint(t, a, "api")); got != "10098" {
+		t.Errorf("rebuilt API returned %s", got)
+	}
+	if got := get(t, endpoint(t, b, "api")); got != "5050" {
+		t.Errorf("other experiment returned %s", got)
+	}
+	if beforeDB != containerID(t, a, "db") || beforeAPI != containerID(t, b, "api") {
+		t.Fatal("unrelated container was replaced")
+	}
+}
+
+func containerID(t *testing.T, e Experiment, service string) string {
+	t.Helper()
+	raw, err := e.compose(t.Context(), "ps", "-q", service)
+	if err != nil || len(raw) == 0 {
+		t.Fatalf("missing %s: %v", service, err)
+	}
+	return strings.TrimSpace(string(raw))
+}
+
+func endpoint(t *testing.T, e Experiment, name string) string {
+	t.Helper()
+	status, err := e.status(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range status.Services {
+		if s.Service == name && len(s.Endpoints) > 0 {
+			return s.Endpoints[0]
+		}
+	}
+	t.Fatalf("no endpoint for %s in %+v", name, status)
+	return ""
+}
+
+func get(t *testing.T, addr string) string {
+	t.Helper()
+	client := http.Client{Timeout: 5 * time.Second}
+	resp, err := client.Get("http://" + addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	data, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return strings.TrimSpace(string(data))
 }

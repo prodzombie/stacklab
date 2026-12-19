@@ -96,6 +96,17 @@ func cleanupStack(t *testing.T, e Experiment) {
 		if _, err := e.compose(ctx, "down", "--volumes", "--remove-orphans", "-t", "1"); err != nil {
 			t.Error(err)
 		}
+		var model composeModel
+		if err := readJSON(filepath.Join(e.Directory, "compose.json"), &model); err != nil {
+			t.Error(err)
+			return
+		}
+		for _, service := range model.Services {
+			image, _ := service["image"].(string)
+			if strings.HasPrefix(image, "localhost/"+e.Project+"-") {
+				run(ctx, e.Directory, "docker", "image", "rm", image)
+			}
+		}
 	})
 }
 

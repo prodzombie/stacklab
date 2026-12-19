@@ -41,6 +41,21 @@ func (e Experiment) up(ctx context.Context) error {
 	return err
 }
 
+func (e Experiment) rebuild(ctx context.Context, service string) error {
+	var model composeModel
+	if err := readJSON(filepath.Join(e.Directory, "compose.json"), &model); err != nil {
+		return err
+	}
+	if model.Services[service]["build"] == nil {
+		return fmt.Errorf("service %q has no build context in %s", service, e.Name)
+	}
+	if _, err := e.compose(ctx, "build", service); err != nil {
+		return err
+	}
+	_, err := e.compose(ctx, "up", "--no-deps", "--no-build", "--force-recreate", "--wait", "--wait-timeout", "120", service)
+	return err
+}
+
 func (e Experiment) status(ctx context.Context) (Status, error) {
 	status := Status{Name: e.Name, Project: e.Project, Directory: e.Directory, Services: []Service{}}
 	if _, err := os.Stat(filepath.Join(e.Directory, "compose.json")); errors.Is(err, os.ErrNotExist) {

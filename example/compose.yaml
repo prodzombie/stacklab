@@ -1,4 +1,15 @@
 services:
+  api:
+    build: ./api
+    ports: ["8080:8080"]
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "/api", "check"]
+      interval: 1s
+      timeout: 3s
+      retries: 20
   db:
     build:
       context: ./api

@@ -18,6 +18,7 @@ type Experiment struct {
 	Required          []string            `json:"required_environment,omitempty"`
 	Replay            bool                `json:"replay,omitempty"`
 	PublicEnvironment []string            `json:"public_environment,omitempty"`
+	Shared            []string            `json:"shared,omitempty"`
 	Name              string              `json:"name"`
 	Directory         string              `json:"directory"`
 	Project           string              `json:"project"`
@@ -65,6 +66,7 @@ func create(ctx context.Context, dir, name, from string) (Experiment, error) {
 	}
 	e.Scenarios = c.Scenarios
 	e.PublicEnvironment = c.PublicEnvironment
+	e.Shared = c.Shared
 	if len(c.Repositories) != len(e.Base.Revisions) {
 		return e, errors.New("snapshot and configuration list different repositories")
 	}

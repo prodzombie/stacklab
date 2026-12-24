@@ -16,6 +16,7 @@ type config struct {
 	PublicEnvironment []string            `yaml:"public_environment"`
 	Repositories      map[string]string   `yaml:"repositories"`
 	Compose           string              `yaml:"compose"`
+	Shared            []string            `yaml:"shared"`
 	Scenarios         map[string]Scenario `yaml:"scenarios"`
 	WaitTimeout       time.Duration       `yaml:"wait_timeout"`
 }
@@ -71,12 +72,51 @@ func readConfig(dir string) (config, error) {
 		}
 		c.Repositories[repo] = filepath.Clean(path)
 	}
+	for i, path := range c.Shared {
+		if c.Shared[i], err = sharedDirectory(dir, path, c.Repositories); err != nil {
+			return c, fmt.Errorf("stacklab.yaml: %w", err)
+		}
+	}
 	for name, s := range c.Scenarios {
 		if err := s.check(); err != nil {
 			return c, fmt.Errorf("scenario %s: %w", name, err)
 		}
 	}
 	return c, nil
+}
+
+func sharedDirectory(dir, path string, repositories map[string]string) (string, error) {
+	if path == "" {
+		return "", errors.New("empty shared directory")
+	}
+	if !filepath.IsAbs(path) {
+		path = filepath.Join(dir, path)
+	}
+	resolved, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return "", fmt.Errorf("shared directory %s: %w", path, err)
+	}
+	info, err := os.Stat(resolved)
+	if err != nil {
+		return "", fmt.Errorf("shared directory %s: %w", path, err)
+	}
+	if !info.IsDir() {
+		return "", fmt.Errorf("shared directory %s is not a directory", path)
+	}
+	for repo, root := range repositories {
+		if real, err := filepath.EvalSymlinks(root); err == nil {
+			root = real
+		}
+		if within(root, resolved) || within(resolved, root) {
+			return "", fmt.Errorf("shared directory %s overlaps repository %s", path, repo)
+		}
+	}
+	return resolved, nil
+}
+
+func within(root, path string) bool {
+	sub, err := filepath.Rel(root, path)
+	return err == nil && filepath.IsLocal(sub)
 }
 
 var validName = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,62}$`)

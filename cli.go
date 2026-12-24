@@ -99,7 +99,7 @@ func (cli CLI) Run(ctx context.Context, args ...string) (commandErr error) {
 			if err := e.down(ctx); err != nil {
 				return err
 			}
-			return result(Status{Name: e.Name, Project: e.Project, Directory: e.Directory, Services: []Service{}}, "Stopped "+e.Name)
+			return result(Status{Name: e.Name, Project: e.Project, Directory: e.Directory, Shared: e.Shared, Services: []Service{}}, "Stopped "+e.Name)
 		}
 		if args[0] == "build" {
 			err = e.build(ctx, args[2])
@@ -220,6 +220,8 @@ Run from the directory containing stacklab.yaml.
 Replay accepts trusted archives in an empty directory.
 Down removes containers, networks and volumes and keeps your workspaces.
 Set wait_timeout in stacklab.yaml to allow slower starts (default 2m).
+List host directories under shared in stacklab.yaml to mount them read-only.
+Experiments that mount them cannot run comparisons or export.
 
 Discover lists services, metric names and labels seen in the last 15m.
 Logs default to 100 matches in the last 15m (maximum 1000).

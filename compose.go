@@ -3,6 +3,7 @@ package stacklab
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"os"
@@ -83,8 +84,7 @@ func (e Experiment) prepare(ctx context.Context, dir string) error {
 		}
 		for _, v := range entries(s, "volumes") {
 			if v["type"] == "bind" {
-				v["source"], err = e.source(c, v["source"])
-				if err != nil {
+				if err := e.mount(c, v); err != nil {
 					return fmt.Errorf("mount %s: %w", name, err)
 				}
 			}
@@ -133,6 +133,28 @@ func entries(s object, key string) []object {
 	return result
 }
 
+var errOutside = errors.New("is outside the experiment repositories and shared directories")
+
+func (e Experiment) mount(c config, v object) error {
+	source, err := e.source(c, v["source"])
+	if !errors.Is(err, errOutside) || len(e.Shared) == 0 {
+		v["source"] = source
+		return err
+	}
+	declared, _ := v["source"].(string)
+	resolved, err := filepath.EvalSymlinks(declared)
+	if err != nil {
+		return err
+	}
+	if !slices.ContainsFunc(e.Shared, func(root string) bool { return within(root, resolved) }) {
+		return fmt.Errorf("%q %w", declared, errOutside)
+	}
+	v["source"] = resolved
+	v["read_only"] = true
+	v["bind"] = object{"create_host_path": false}
+	return nil
+}
+
 func (e Experiment) source(c config, value any) (string, error) {
 	source, _ := value.(string)
 	for repo, root := range c.Repositories {
@@ -157,7 +179,7 @@ func (e Experiment) source(c config, value any) (string, error) {
 			return filepath.Join(workspace, sub), nil
 		}
 	}
-	return "", fmt.Errorf("%q is outside the experiment repositories", source)
+	return "", fmt.Errorf("%q %w", source, errOutside)
 }
 
 func (m composeModel) checkIsolation(project string) error {

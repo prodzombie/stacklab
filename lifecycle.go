@@ -18,6 +18,7 @@ type Status struct {
 	Name      string    `json:"name"`
 	Project   string    `json:"project"`
 	Directory string    `json:"directory"`
+	Shared    []string  `json:"shared,omitempty"`
 	Services  []Service `json:"services"`
 }
 
@@ -38,7 +39,7 @@ func (s Status) text() string {
 }
 
 func (e Experiment) status(ctx context.Context) (Status, error) {
-	status := Status{Name: e.Name, Project: e.Project, Directory: e.Directory, Services: []Service{}}
+	status := Status{Name: e.Name, Project: e.Project, Directory: e.Directory, Shared: e.Shared, Services: []Service{}}
 	if _, err := os.Stat(filepath.Join(e.Directory, "compose.json")); errors.Is(err, os.ErrNotExist) {
 		return status, nil
 	}

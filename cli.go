@@ -90,6 +90,11 @@ func (cli CLI) Run(ctx context.Context, args ...string) (commandErr error) {
 			return err
 		}
 		defer unlock()
+		if args[0] != "down" {
+			if e.waitTimeout, err = waitTimeout(dir); err != nil {
+				return err
+			}
+		}
 		if args[0] == "down" {
 			if err := e.down(ctx); err != nil {
 				return err
@@ -214,6 +219,7 @@ Use --json with any command.
 Run from the directory containing stacklab.yaml.
 Replay accepts trusted archives in an empty directory.
 Down removes containers, networks and volumes and keeps your workspaces.
+Set wait_timeout in stacklab.yaml to allow slower starts (default 2m).
 
 Discover lists services, metric names and labels seen in the last 15m.
 Logs default to 100 matches in the last 15m (maximum 1000).

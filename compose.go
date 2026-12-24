@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
+	"time"
 )
 
 type object = map[string]any
@@ -26,6 +28,16 @@ func (e Experiment) compose(ctx context.Context, args ...string) ([]byte, error)
 	}
 	base := []string{"compose", "-p", e.Project, "-f", "compose.json"}
 	return run(ctx, e.Directory, "docker", append(base, args...)...)
+}
+
+func (e Experiment) up(ctx context.Context, args ...string) error {
+	timeout := e.waitTimeout
+	if timeout == 0 {
+		timeout = defaultWaitTimeout
+	}
+	base := []string{"up", "--wait", "--wait-timeout", strconv.FormatInt(int64(timeout/time.Second), 10)}
+	_, err := e.compose(ctx, append(base, args...)...)
+	return err
 }
 
 func (e Experiment) prepare(ctx context.Context, dir string) error {

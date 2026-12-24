@@ -55,7 +55,7 @@ func (e Experiment) trial(ctx context.Context, s Scenario) (m Measurement, err e
 		return m, err
 	}
 	defer os.RemoveAll(dir)
-	tmp := Experiment{Required: e.Required, Directory: dir, Project: e.Project + "-" + filepath.Base(dir)}
+	tmp := Experiment{waitTimeout: e.waitTimeout, Required: e.Required, Directory: dir, Project: e.Project + "-" + filepath.Base(dir)}
 	if err := saveNew(filepath.Join(dir, "compose.json"), model); err != nil {
 		return m, err
 	}

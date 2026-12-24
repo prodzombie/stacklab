@@ -142,6 +142,9 @@ func compare(ctx context.Context, dir, a, b, scenario string) (Comparison, error
 			return Comparison{}, err
 		}
 		defer unlock()
+		if e.waitTimeout, err = waitTimeout(dir); err != nil {
+			return Comparison{}, err
+		}
 		experiments[name] = e
 	}
 	s, ok := experiments[a].Scenarios[scenario]

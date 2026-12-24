@@ -74,10 +74,10 @@ func (e Experiment) build(ctx context.Context, only string) error {
 		return err
 	}
 	if only == "" {
-		_, err = e.compose(ctx, "up", "--build", "--wait", "--wait-timeout", "120")
+		err = e.up(ctx, "--build")
 	} else {
 		if _, err = e.compose(ctx, "build", only); err == nil {
-			_, err = e.compose(ctx, "up", "--no-deps", "--no-build", "--force-recreate", "--wait", "--wait-timeout", "120", only)
+			err = e.up(ctx, "--no-deps", "--no-build", "--force-recreate", only)
 		}
 	}
 	if err != nil {

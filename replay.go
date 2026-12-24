@@ -14,8 +14,7 @@ import (
 )
 
 func (e Experiment) startImages(ctx context.Context) error {
-	_, err := e.compose(ctx, "up", "--no-build", "--pull", "never", "--wait", "--wait-timeout", "120")
-	return err
+	return e.up(ctx, "--no-build", "--pull", "never")
 }
 
 func replay(ctx context.Context, dir, path, name string) (Status, error) {
@@ -48,6 +47,9 @@ func replay(ctx context.Context, dir, path, name string) (Status, error) {
 	e.Required = m.Required
 	e.Base = m.Base
 	e.Scenarios = m.Scenarios
+	if e.waitTimeout, err = waitTimeout(dir); err != nil {
+		return Status{}, err
+	}
 	if err := m.configureReplay(e.Project); err != nil {
 		return Status{}, err
 	}

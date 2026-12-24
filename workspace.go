@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"time"
 )
 
 // Experiment identifies the workspaces and Compose project that belong to one trial.
@@ -22,6 +23,7 @@ type Experiment struct {
 	Project           string              `json:"project"`
 	Base              Snapshot            `json:"base"`
 	Scenarios         map[string]Scenario `json:"scenarios,omitempty"`
+	waitTimeout       time.Duration
 }
 
 func experimentAt(dir, name string) (Experiment, error) {

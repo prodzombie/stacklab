@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"time"
 
 	"go.yaml.in/yaml/v3"
 )
@@ -16,10 +17,13 @@ type config struct {
 	Repositories      map[string]string   `yaml:"repositories"`
 	Compose           string              `yaml:"compose"`
 	Scenarios         map[string]Scenario `yaml:"scenarios"`
+	WaitTimeout       time.Duration       `yaml:"wait_timeout"`
 }
 
+const defaultWaitTimeout = 2 * time.Minute
+
 func loadConfig(dir string) (config, error) {
-	var c config
+	c := config{WaitTimeout: defaultWaitTimeout}
 	f, err := os.Open(filepath.Join(dir, "stacklab.yaml"))
 	if err != nil {
 		return c, err
@@ -30,7 +34,18 @@ func loadConfig(dir string) (config, error) {
 	if err := decoder.Decode(&c); err != nil {
 		return c, fmt.Errorf("stacklab.yaml: %w", err)
 	}
+	if c.WaitTimeout <= 0 || c.WaitTimeout%time.Second != 0 {
+		return c, errors.New("stacklab.yaml: wait_timeout must be a positive number of whole seconds")
+	}
 	return c, nil
+}
+
+func waitTimeout(dir string) (time.Duration, error) {
+	c, err := loadConfig(dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return defaultWaitTimeout, nil
+	}
+	return c.WaitTimeout, err
 }
 
 func readConfig(dir string) (config, error) {

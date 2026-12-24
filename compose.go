@@ -4,9 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
+	"path"
 	"path/filepath"
+	"slices"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -56,6 +60,10 @@ func (e Experiment) prepare(ctx context.Context, dir string) error {
 	if err := model.checkIsolation(e.Project); err != nil {
 		return err
 	}
+	built, err := model.builtImages(e.Project)
+	if err != nil {
+		return err
+	}
 	for name, s := range model.Services {
 		delete(s, "container_name")
 		for _, p := range entries(s, "ports") {
@@ -67,7 +75,10 @@ func (e Experiment) prepare(ctx context.Context, dir string) error {
 			if err != nil {
 				return fmt.Errorf("build %s: %w", name, err)
 			}
-			s["image"] = "localhost/" + e.Project + "-" + name + ":dev"
+			s["image"] = experimentImage(e.Project, name)
+			s["pull_policy"] = "never"
+		} else if image, ok := built[taggedImage(s["image"])]; ok {
+			s["image"] = image
 			s["pull_policy"] = "never"
 		}
 		for _, v := range entries(s, "volumes") {
@@ -80,6 +91,35 @@ func (e Experiment) prepare(ctx context.Context, dir string) error {
 		}
 	}
 	return replaceJSON(filepath.Join(e.Directory, "compose.json"), model)
+}
+
+func experimentImage(project, service string) string {
+	return "localhost/" + project + "-" + service + ":dev"
+}
+
+func taggedImage(value any) string {
+	image, _ := value.(string)
+	if image == "" || strings.Contains(image, "@") || strings.Contains(path.Base(image), ":") {
+		return image
+	}
+	return image + ":latest"
+}
+
+func (m composeModel) builtImages(project string) (map[string]string, error) {
+	images, owners := map[string]string{}, map[string]string{}
+	for _, name := range slices.Sorted(maps.Keys(m.Services)) {
+		s := m.Services[name]
+		image := taggedImage(s["image"])
+		if _, ok := s["build"].(object); !ok || image == "" {
+			continue
+		}
+		if owner, ok := owners[image]; ok {
+			return nil, fmt.Errorf("services %s and %s both build image %q: give each its own image", owner, name, image)
+		}
+		owners[image] = name
+		images[image] = experimentImage(project, name)
+	}
+	return images, nil
 }
 
 func entries(s object, key string) []object {

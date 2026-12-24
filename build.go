@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -68,6 +70,36 @@ func (e Experiment) recordBuild(ctx context.Context, sources map[string]BuildSou
 	return replaceJSON(path, saved)
 }
 
+func (e Experiment) recreate(ctx context.Context, only string) error {
+	var model composeModel
+	if err := readJSON(filepath.Join(e.Directory, "compose.json"), &model); err != nil {
+		return err
+	}
+	status, err := e.status(ctx)
+	if err != nil {
+		return err
+	}
+	running := []string{only}
+	var stopped []string
+	for _, name := range slices.Sorted(maps.Keys(model.Services)) {
+		s := model.Services[name]
+		if name == only || s["build"] != nil || s["image"] != model.Services[only]["image"] {
+			continue
+		}
+		if slices.ContainsFunc(status.Services, func(v Service) bool { return v.Service == name && v.State != "exited" && v.State != "created" }) {
+			running = append(running, name)
+		} else {
+			stopped = append(stopped, name)
+		}
+	}
+	flags := []string{"--no-deps", "--no-build", "--force-recreate"}
+	if err := e.up(ctx, slices.Concat(flags, running)...); err != nil || len(stopped) == 0 {
+		return err
+	}
+	_, err = e.compose(ctx, slices.Concat([]string{"up", "--no-start"}, flags, stopped)...)
+	return err
+}
+
 func (e Experiment) build(ctx context.Context, only string) error {
 	sources, err := e.buildSources(ctx, only)
 	if err != nil {
@@ -77,7 +109,7 @@ func (e Experiment) build(ctx context.Context, only string) error {
 		err = e.up(ctx, "--build")
 	} else {
 		if _, err = e.compose(ctx, "build", only); err == nil {
-			err = e.up(ctx, "--no-deps", "--no-build", "--force-recreate", only)
+			err = e.recreate(ctx, only)
 		}
 	}
 	if err != nil {

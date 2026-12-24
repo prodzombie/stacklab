@@ -15,6 +15,7 @@ case "$*" in
   stats*) echo '{"Name":"job","CPUPerc":"0%","MemUsage":"1MiB"}' ;;
   *"config --format json") cat "$FAKE_DOCKER/model.json" ;;
   *"ps -q") echo abc ;;
+  *"ps --all --format json") cat "$FAKE_DOCKER/ps.json" 2>/dev/null || true ;;
 esac
 `
 
@@ -36,14 +37,18 @@ func useFakeDocker(t *testing.T, model string) func() []string {
 		if err := os.Remove(filepath.Join(dir, "calls")); err != nil {
 			t.Fatal(err)
 		}
-		var waits []string
-		for _, call := range strings.Split(string(data), "\n") {
-			if _, after, ok := strings.Cut(call, "--wait-timeout "); ok {
-				waits = append(waits, strings.Fields(after)[0])
-			}
-		}
-		return waits
+		return strings.Split(strings.TrimSpace(string(data)), "\n")
 	}
+}
+
+func waitTimeouts(calls []string) string {
+	var waits []string
+	for _, call := range calls {
+		if _, after, ok := strings.Cut(call, "--wait-timeout "); ok {
+			waits = append(waits, strings.Fields(after)[0])
+		}
+	}
+	return strings.Join(waits, " ")
 }
 
 func TestWaitTimeoutMustBeAPositiveNumberOfWholeSeconds(t *testing.T) {
@@ -87,7 +92,7 @@ scenarios:
 		{[]string{"compare", "a", "b", "--scenario", "noop"}, 22},
 	} {
 		runCLI(t, dir, tc.args...)
-		if got := strings.Join(calls(), " "); got != strings.TrimSpace(strings.Repeat("1200 ", tc.starts)) {
+		if got := waitTimeouts(calls()); got != strings.TrimSpace(strings.Repeat("1200 ", tc.starts)) {
 			t.Errorf("%v waited %q", tc.args, got)
 		}
 	}
@@ -103,7 +108,7 @@ scenarios:
 		t.Fatal(err)
 	}
 	runCLI(t, dir, "up", "a")
-	if got := strings.Join(calls(), " "); got != "120" {
+	if got := waitTimeouts(calls()); got != "120" {
 		t.Errorf("replayed experiment waited %q", got)
 	}
 }

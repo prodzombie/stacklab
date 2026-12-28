@@ -136,23 +136,20 @@ func entries(s object, key string) []object {
 var errOutside = errors.New("is outside the experiment repositories and shared directories")
 
 func (e Experiment) mount(c config, v object) error {
-	source, err := e.source(c, v["source"])
-	if !errors.Is(err, errOutside) || len(e.Shared) == 0 {
-		v["source"] = source
-		return err
-	}
 	declared, _ := v["source"].(string)
-	resolved, err := filepath.EvalSymlinks(declared)
-	if err != nil {
-		return err
+	resolved, resolveErr := filepath.EvalSymlinks(declared)
+	if resolveErr == nil && slices.ContainsFunc(e.Shared, func(root string) bool { return within(root, resolved) }) {
+		v["source"] = resolved
+		v["read_only"] = true
+		v["bind"] = object{"create_host_path": false}
+		return nil
 	}
-	if !slices.ContainsFunc(e.Shared, func(root string) bool { return within(root, resolved) }) {
-		return fmt.Errorf("%q %w", declared, errOutside)
+	source, err := e.source(c, v["source"])
+	if errors.Is(err, errOutside) && len(e.Shared) > 0 && resolveErr != nil {
+		return resolveErr
 	}
-	v["source"] = resolved
-	v["read_only"] = true
-	v["bind"] = object{"create_host_path": false}
-	return nil
+	v["source"] = source
+	return err
 }
 
 func (e Experiment) source(c config, value any) (string, error) {

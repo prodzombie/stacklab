@@ -107,8 +107,8 @@ func sharedDirectory(dir, path string, repositories map[string]string) (string, 
 		if real, err := filepath.EvalSymlinks(root); err == nil {
 			root = real
 		}
-		if within(root, resolved) || within(resolved, root) {
-			return "", fmt.Errorf("shared directory %s overlaps repository %s", path, repo)
+		if within(resolved, root) {
+			return "", fmt.Errorf("shared directory %s contains repository %s", path, repo)
 		}
 	}
 	return resolved, nil

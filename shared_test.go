@@ -131,6 +131,53 @@ func TestSharedDirectoriesDoNotApplyToBuildContexts(t *testing.T) {
 	}
 }
 
+func TestSharedDirectoryInsideARepositoryReplacesTheWorkspaceForItsMounts(t *testing.T) {
+	dir := exampleRepositories(t)
+	data := filepath.Join(dir, "api", "data")
+	if err := os.MkdirAll(filepath.Join(data, "nested"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(dir, "stacklab.yaml"), "repositories: {api: api, worker: worker}\nshared: [api/data]\n")
+	runCLI(t, dir, "snapshot", "baseline")
+	createExperiment(t, dir, "a")
+	e, err := loadExperiment(dir, "a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(dir, "compose.yaml"), `services:
+  api:
+    image: alpine
+    volumes:
+      - ./api:/repo
+      - ./api/data:/data
+      - ./api/data/nested:/nested
+`)
+	if err := e.prepare(t.Context(), dir); err != nil {
+		t.Fatal(err)
+	}
+	var model composeModel
+	if err := readJSON(filepath.Join(e.Directory, "compose.json"), &model); err != nil {
+		t.Fatal(err)
+	}
+	mounts := entries(model.Services["api"], "volumes")
+	if mounts[0]["source"] != filepath.Join(e.Directory, "api") || mounts[0]["read_only"] == true {
+		t.Errorf("the repository is not mounted from its workspace: %+v", mounts[0])
+	}
+	for i, source := range []string{data, filepath.Join(data, "nested")} {
+		if v := mounts[i+1]; v["source"] != resolved(t, source) || v["read_only"] != true {
+			t.Errorf("not the shared directory, read-only: %+v", v)
+		}
+	}
+	outside := t.TempDir()
+	if err := os.Symlink(outside, filepath.Join(data, "escape")); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(dir, "compose.yaml"), "services:\n  api:\n    image: alpine\n    volumes: [\"./api/data/escape:/data\"]\n")
+	if err := e.prepare(t.Context(), dir); err == nil {
+		t.Error("followed a symlink out of the shared directory")
+	}
+}
+
 func TestInvalidSharedDirectoriesAreRejected(t *testing.T) {
 	dir := exampleRepositories(t)
 	writeFile(t, filepath.Join(dir, "file"), "")
@@ -144,10 +191,9 @@ func TestInvalidSharedDirectoriesAreRejected(t *testing.T) {
 		{"missing", "missing"},
 		{"file", "not a directory"},
 		{`""`, "empty"},
-		{".", "overlaps repository"},
-		{"api", "overlaps repository"},
-		{"api/data", "overlaps repository"},
-		{"alias", "overlaps repository"},
+		{".", "contains repository"},
+		{"api", "contains repository"},
+		{"alias", "contains repository"},
 	} {
 		writeFile(t, filepath.Join(dir, "stacklab.yaml"), "repositories: {api: api, worker: worker}\nshared: ["+tc.shared+"]\n")
 		if _, err := readConfig(dir); err == nil || !strings.Contains(err.Error(), tc.problem) {

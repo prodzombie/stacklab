@@ -221,6 +221,7 @@ Replay accepts trusted archives in an empty directory.
 Down removes containers, networks and volumes and keeps your workspaces.
 Set wait_timeout in stacklab.yaml to allow slower starts (default 2m).
 List host directories under shared in stacklab.yaml to mount them read-only.
+A shared directory may lie inside a repository, but not contain one.
 Experiments that mount them cannot run comparisons or export.
 
 Discover lists services, metric names and labels seen in the last 15m.
